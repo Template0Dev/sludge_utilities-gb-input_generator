@@ -1,7 +1,6 @@
 [dataset]
-excel_file_name = "input_data.xlsx"
-excel_target_sheet = "Лист1"
-subfolder = ""
+excel_file_name = "src.xlsx"
+excel_target_sheet = "Табл. 2 – Описание шлама"
 
 [dataset.rename_mapping]
 "ID Скважины" = "well_id"

@@ -160,7 +160,7 @@ def init_session(config_path: str = "config.toml"):
 
         if choice == "1":
             # Prompt for subfolder
-            subfolder_run = Prompt.ask("Enter subfolder for this run (leave empty for root)", default=config.dataset.subfolder)
+            subfolder_run = Prompt.ask("Enter subfolder for this run (leave empty for root)", default="")
             run_input_base = os.path.join("input", subfolder_run) if subfolder_run else "input"
             run_output_base = os.path.join("output", subfolder_run) if subfolder_run else "output"
 
@@ -190,9 +190,6 @@ def init_session(config_path: str = "config.toml"):
                     aug_cfg = config.dataset.augmentation
                     original_enabled = aug_cfg.enabled
                     original_ratio = aug_cfg.ratio
-                    original_subfolder = config.dataset.subfolder
-
-                    config.dataset.subfolder = subfolder_run
 
                     augment = Confirm.ask("Enable dataset image augmentation for this run?", default=original_enabled)
                     if augment:
@@ -207,13 +204,13 @@ def init_session(config_path: str = "config.toml"):
                         excel_path=excel_path,
                         sheet_name=config.dataset.excel_target_sheet,
                         config=config,
-                        output_dir="output"
+                        output_dir="output",
+                        subfolder=subfolder_run
                     )
 
                     # Restore configuration defaults
                     aug_cfg.enabled = original_enabled
                     aug_cfg.ratio = original_ratio
-                    config.dataset.subfolder = original_subfolder
 
                     # Print summary of ignored columns
                     if ignored:
@@ -229,40 +226,74 @@ def init_session(config_path: str = "config.toml"):
 
         elif choice == "2":
             # Merge datasets
-            subfolder_run = Prompt.ask("Enter subfolder to merge datasets from", default=config.dataset.subfolder)
-            target_output_dir = os.path.join("output", subfolder_run) if subfolder_run else "output"
-
-            if not os.path.exists(target_output_dir):
-                console.print(f"[bold red]Output directory '{target_output_dir}' does not exist yet. Please generate datasets first.[/bold red]")
+            if not os.path.exists(output_dir):
+                console.print("[bold red]Output directory does not exist yet. Please generate datasets first.[/bold red]")
                 continue
 
-            files = [os.path.join(target_output_dir, f) for f in os.listdir(target_output_dir) if f.endswith((".csv", ".parquet"))]
-            if not files:
-                console.print(f"[bold red]No CSV or Parquet files found in {target_output_dir} to merge.[/bold red]")
+            # Scan output/ for subfolders containing csv/parquet files
+            subfolders = set()
+            for item in os.listdir(output_dir):
+                item_path = os.path.join(output_dir, item)
+                if os.path.isdir(item_path):
+                    # Skip standard top-level image directories if they exist in output/ directly
+                    if item in (config.dataset.images.images_sludge_folder,
+                                config.dataset.images.images_lba_folder,
+                                config.dataset.images.images_sludge_augmented_folder,
+                                config.dataset.images.images_lba_augmented_folder):
+                        continue
+                    # Check if this subfolder or any of its subfolders contains csv/parquet
+                    has_dataset = False
+                    for root, _, filenames in os.walk(item_path):
+                        if any(f.endswith((".csv", ".parquet")) for f in filenames):
+                            has_dataset = True
+                            break
+                    if has_dataset:
+                        subfolders.add(item)
+            subfolders = sorted(list(subfolders))
+
+            if not subfolders:
+                console.print("[bold red]No subfolders containing CSV or Parquet files were found in output/.[/bold red]")
                 continue
 
-            console.print("[bold cyan]Available datasets to merge:[/bold cyan]")
-            for idx, f in enumerate(files, 1):
-                console.print(f"  {idx}. {os.path.basename(f)} ({f})")
+            console.print("[bold cyan]Found subfolders with datasets:[/bold cyan]")
+            for idx, sub in enumerate(subfolders, 1):
+                console.print(f"  {idx}. {sub}")
 
             selections = Prompt.ask(
-                "Enter file numbers to merge (comma separated, e.g. 1,2) or 'all' to select all"
+                "Enter subfolder numbers to merge (comma separated, e.g. 1,2) or 'all' to select all"
             )
 
-            merge_list = []
+            selected_subfolders = []
             if selections.lower() == "all":
-                merge_list = files
+                selected_subfolders = subfolders
             else:
                 try:
                     indices = [int(x.strip()) - 1 for x in selections.split(",") if x.strip()]
-                    merge_list = [files[i] for i in indices if 0 <= i < len(files)]
+                    selected_subfolders = [subfolders[i] for i in indices if 0 <= i < len(subfolders)]
                 except Exception:
                     console.print("[bold red]Invalid selections. Merge cancelled.[/bold red]")
                     continue
 
-            if not merge_list:
-                console.print("[bold red]No valid files selected. Merge cancelled.[/bold red]")
+            if not selected_subfolders:
+                console.print("[bold red]No valid subfolders selected. Merge cancelled.[/bold red]")
                 continue
+
+            merge_list = []
+            for sub in selected_subfolders:
+                sub_path = os.path.join(output_dir, sub)
+                for root, _, filenames in os.walk(sub_path):
+                    for f in filenames:
+                        if f.endswith((".csv", ".parquet")):
+                            merge_list.append(os.path.join(root, f).replace("\\", "/"))
+            merge_list = sorted(merge_list)
+
+            if not merge_list:
+                console.print("[bold red]No CSV or Parquet files found in the selected subfolders. Merge cancelled.[/bold red]")
+                continue
+
+            # Prompt for where to save the merged result
+            save_subfolder = Prompt.ask("Enter subfolder to save merged dataset into (leave empty for output root)", default="")
+            target_output_dir = os.path.join(output_dir, save_subfolder) if save_subfolder else output_dir
 
             base_name = Prompt.ask("Enter base name for merged dataset", default="merged_metadata")
             try:
@@ -280,7 +311,6 @@ def init_session(config_path: str = "config.toml"):
                 table.add_column("Value")
                 table.add_row("Excel File Name", config.dataset.excel_file_name)
                 table.add_row("Excel Target Sheet", config.dataset.excel_target_sheet)
-                table.add_row("Default Subfolder", config.dataset.subfolder if config.dataset.subfolder else "(none)")
                 table.add_row("Sludge Image Prefix", config.dataset.images.sludge_file_name_mapping)
                 table.add_row("LBA Image Prefix", config.dataset.images.lba_file_name_mapping)
                 table.add_row("Sludge Image Folder", config.dataset.images.images_sludge_folder)
@@ -301,10 +331,9 @@ def init_session(config_path: str = "config.toml"):
                     "  4. Edit Rename Mappings (Columns)\n"
                     "  5. Edit Augmentation Settings\n"
                     "  6. Edit Image Folder Names\n"
-                    "  7. Edit Default Subfolder\n"
-                    "  8. Return to Main Menu"
+                    "  7. Return to Main Menu"
                 )
-                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7", "8"])
+                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7"])
 
                 if sub_choice == "1":
                     path = Prompt.ask("Enter Excel file path", default=config.dataset.excel_file_name)
@@ -444,17 +473,11 @@ def init_session(config_path: str = "config.toml"):
                             break
 
                 elif sub_choice == "7":
-                    subfolder = Prompt.ask("Enter default subfolder (leave empty for none)", default=config.dataset.subfolder)
-                    config.dataset.subfolder = subfolder
-                    toml_processor.save(config, config_path)
-                    logger.info(f"Updated default subfolder to '{subfolder}'")
-
-                elif sub_choice == "8":
                     break
 
         elif choice == "4":
             # Save to artifacts
-            subfolder_run = Prompt.ask("Enter subfolder to pack artifacts from", default=config.dataset.subfolder)
+            subfolder_run = Prompt.ask("Enter subfolder to pack artifacts from (leave empty for root)", default="")
             target_output_dir = os.path.join("output", subfolder_run) if subfolder_run else "output"
             try:
                 zip_path = pack_use_case.execute(target_output_dir, artifacts_dir)
@@ -491,19 +514,17 @@ def generate(
     config = toml_processor.load(config_path)
     ensure_default_mapping(config, toml_processor, config_path)
 
-    if subfolder is not None:
-        config.dataset.subfolder = subfolder
-
     # CLI Overrides
     target_sheet = sheet_name if sheet_name is not None else config.dataset.excel_target_sheet
+    subfolder_name = subfolder if subfolder is not None else ""
 
     # Resolve Excel file path
     if excel_path is not None:
         resolved_excel_path = excel_path
     else:
         excel_filename = os.path.basename(config.dataset.excel_file_name)
-        if config.dataset.subfolder:
-            resolved_excel_path = os.path.join("input", config.dataset.subfolder, excel_filename)
+        if subfolder_name:
+            resolved_excel_path = os.path.join("input", subfolder_name, excel_filename)
         else:
             resolved_excel_path = os.path.join("input", excel_filename)
 
@@ -524,8 +545,7 @@ def generate(
         logger.error(f"Excel file not found at: {resolved_excel_path}")
         raise FileNotFoundError(f"Excel file not found at: {resolved_excel_path}")
 
-    active_subfolder = config.dataset.subfolder
-    output_dir_to_check = os.path.join("output", active_subfolder) if active_subfolder else "output"
+    output_dir_to_check = os.path.join("output", subfolder_name) if subfolder_name else "output"
     if not check_directory_empty(output_dir_to_check):
         if clear_output_before_execution:
             clear_directory(output_dir_to_check)
@@ -542,7 +562,8 @@ def generate(
             excel_path=resolved_excel_path,
             sheet_name=target_sheet,
             config=config,
-            output_dir="output"
+            output_dir="output",
+            subfolder=subfolder_name
         )
 
         # Output ignored columns to terminal
@@ -560,26 +581,41 @@ def generate(
 
 @app.command(help="Merge separate datasets into a single master metadata file.")
 def merge(
-    inputs: str = typer.Option(..., "--inputs", "-i", help="Comma-separated file paths to merge"),
+    inputs: Optional[str] = typer.Option(None, "--inputs", "-i", help="Comma-separated file paths to merge"),
+    include_subfolder: Optional[List[str]] = typer.Option(None, "--include-subfolder", help="Subfolder(s) to merge (can be specified multiple times)"),
     output_dir: Optional[str] = typer.Option(None, "--output-dir", "-d", help="Directory to save merged files"),
-    base_name: str = typer.Option("merged_metadata", "--base-name", "-n", help="Base name of output files"),
-    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder name for input/output data"),
-    config_path: str = typer.Option("config.toml", "--config", "-c", help="Path to config TOML file")
+    base_name: str = typer.Option("merged_metadata", "--base-name", "-n", help="Base name of output files")
 ):
     """Merge command line subcommand (non-interactive)."""
     logger = RichLogger(console)
     logger.info("Running command: merge")
 
-    toml_processor, _, merge_use_case, _ = get_services(logger)
-    config = toml_processor.load(config_path)
+    if not inputs and not include_subfolder:
+        logger.error("You must specify either --inputs or --include-subfolder.")
+        raise typer.BadParameter("You must specify either --inputs or --include-subfolder.")
 
-    active_subfolder = subfolder if subfolder is not None else config.dataset.subfolder
-    target_output_dir = output_dir if output_dir is not None else (os.path.join("output", active_subfolder) if active_subfolder else "output")
+    _, _, merge_use_case, _ = get_services(logger)
 
-    file_paths = [path.strip() for path in inputs.split(",") if path.strip()]
+    target_output_dir = output_dir if output_dir is not None else "output"
+
+    file_paths = []
+    if inputs:
+        file_paths = [path.strip() for path in inputs.split(",") if path.strip()]
+    
+    if include_subfolder:
+        for sub in include_subfolder:
+            sub_path = os.path.join("output", sub)
+            if not os.path.exists(sub_path):
+                logger.warning(f"Subfolder directory '{sub_path}' does not exist. Skipping.")
+                continue
+            for root, _, filenames in os.walk(sub_path):
+                for f in filenames:
+                    if f.endswith((".csv", ".parquet")):
+                        file_paths.append(os.path.join(root, f).replace("\\", "/"))
+
     if not file_paths:
-        logger.error("No valid inputs specified for merge")
-        raise typer.BadParameter("Provide at least one input file path.")
+        logger.error("No valid inputs or files found for merge")
+        raise typer.BadParameter("No valid files found to merge.")
 
     try:
         merge_use_case.execute(file_paths, target_output_dir, base_name)
@@ -592,18 +628,15 @@ def merge(
 def pack(
     output_dir: Optional[str] = typer.Option(None, "--output-dir", help="Source folder to package"),
     artifacts_dir: str = typer.Option("artifacts", "--artifacts-dir", help="Destination folder for archive"),
-    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder to package"),
-    config_path: str = typer.Option("config.toml", "--config", "-c", help="Path to config TOML file")
+    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder to package")
 ):
     """Pack command line subcommand (non-interactive)."""
     logger = RichLogger(console)
     logger.info("Running command: pack")
 
-    toml_processor, _, _, pack_use_case = get_services(logger)
-    config = toml_processor.load(config_path)
+    _, _, _, pack_use_case = get_services(logger)
 
-    active_subfolder = subfolder if subfolder is not None else config.dataset.subfolder
-    target_output_dir = output_dir if output_dir is not None else (os.path.join("output", active_subfolder) if active_subfolder else "output")
+    target_output_dir = output_dir if output_dir is not None else (os.path.join("output", subfolder) if subfolder else "output")
 
     try:
         zip_path = pack_use_case.execute(target_output_dir, artifacts_dir)

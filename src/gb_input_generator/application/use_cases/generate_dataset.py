@@ -31,7 +31,7 @@ class GenerateDatasetUseCase:
         self.logger = logger
         self.cuid_generator = cuid_wrapper()
 
-    def execute(self, excel_path: str, sheet_name: str, config: Config, output_dir: str) -> List[str]:
+    def execute(self, excel_path: str, sheet_name: str, config: Config, output_dir: str, subfolder: str = "") -> List[str]:
         """
         Execute dataset generation with image copying, renaming, and augmentation.
         Returns a list of ignored column names.
@@ -93,7 +93,6 @@ class GenerateDatasetUseCase:
         sludge_prefix = config.dataset.images.sludge_file_name_mapping
         lba_prefix = config.dataset.images.lba_file_name_mapping
 
-        subfolder = config.dataset.subfolder
         input_base = os.path.join("input", subfolder) if subfolder else "input"
         output_base = os.path.join(output_dir, subfolder) if (subfolder and not output_dir.endswith(subfolder)) else output_dir
 

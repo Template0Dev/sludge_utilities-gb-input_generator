@@ -70,7 +70,6 @@ class DatasetConfig:
     """Configuration for dataset generation."""
     excel_file_name: str = "input_data.xlsx"
     excel_target_sheet: str = "Лист1"
-    subfolder: str = ""
     rename_mapping: Dict[str, str] = field(default_factory=dict)
     images: ImagesConfig = field(default_factory=ImagesConfig)
     augmentation: AugmentationConfig = field(default_factory=AugmentationConfig)
@@ -82,7 +81,6 @@ class DatasetConfig:
         return cls(
             excel_file_name=data.get("excel_file_name", "input_data.xlsx"),
             excel_target_sheet=data.get("excel_target_sheet", "Лист1"),
-            subfolder=data.get("subfolder", ""),
             rename_mapping=dict(data.get("rename_mapping", {})),
             images=ImagesConfig.from_dict(images_data),
             augmentation=AugmentationConfig.from_dict(aug_data)
@@ -92,7 +90,6 @@ class DatasetConfig:
         return {
             "excel_file_name": self.excel_file_name,
             "excel_target_sheet": self.excel_target_sheet,
-            "subfolder": self.subfolder,
             "rename_mapping": self.rename_mapping,
             "images": self.images.to_dict(),
             "augmentation": self.augmentation.to_dict()
