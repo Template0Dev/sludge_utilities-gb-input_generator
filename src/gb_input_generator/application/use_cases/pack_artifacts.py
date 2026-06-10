@@ -32,7 +32,9 @@ class PackArtifactsUseCase:
         os.makedirs(artifacts_dir, exist_ok=True)
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        zip_filename = f"dataset_artifact_{timestamp}.zip"
+        folder_name = os.path.basename(output_dir)
+        suffix = f"_{folder_name}" if folder_name and folder_name != "output" else ""
+        zip_filename = f"dataset_artifact{suffix}_{timestamp}.zip"
         zip_path = os.path.join(artifacts_dir, zip_filename)
 
         self.archive_service.create_zip(output_dir, zip_path)

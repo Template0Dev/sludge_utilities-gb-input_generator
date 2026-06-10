@@ -92,13 +92,18 @@ class GenerateDatasetUseCase:
         # 5. Process records and copy/rename images
         sludge_prefix = config.dataset.images.sludge_file_name_mapping
         lba_prefix = config.dataset.images.lba_file_name_mapping
-        sludge_dir = "input/images-sludge"
-        lba_dir = "input/images-lba"
 
-        output_sludge_dir = os.path.join(output_dir, "images-sludge")
-        output_lba_dir = os.path.join(output_dir, "images-lba")
-        output_sludge_aug_dir = os.path.join(output_dir, "images-sludge-augmented")
-        output_lba_aug_dir = os.path.join(output_dir, "images-lba-augmented")
+        subfolder = config.dataset.subfolder
+        input_base = os.path.join("input", subfolder) if subfolder else "input"
+        output_base = os.path.join(output_dir, subfolder) if (subfolder and not output_dir.endswith(subfolder)) else output_dir
+
+        sludge_dir = os.path.join(input_base, config.dataset.images.images_sludge_folder)
+        lba_dir = os.path.join(input_base, config.dataset.images.images_lba_folder)
+
+        output_sludge_dir = os.path.join(output_base, config.dataset.images.images_sludge_folder)
+        output_lba_dir = os.path.join(output_base, config.dataset.images.images_lba_folder)
+        output_sludge_aug_dir = os.path.join(output_base, config.dataset.images.images_sludge_augmented_folder)
+        output_lba_aug_dir = os.path.join(output_base, config.dataset.images.images_lba_augmented_folder)
 
         os.makedirs(output_sludge_dir, exist_ok=True)
         os.makedirs(output_lba_dir, exist_ok=True)
@@ -237,7 +242,7 @@ class GenerateDatasetUseCase:
             df_out = pd.DataFrame(processed_rows)
 
         # 7. Export dataset simultaneously to CSV and Parquet
-        self.export_use_case.execute(df_out, output_dir, "metadata")
+        self.export_use_case.execute(df_out, output_base, "metadata")
         self.logger.info("Dataset generated and exported successfully as metadata.csv and metadata.parquet")
 
         return ignored_cols

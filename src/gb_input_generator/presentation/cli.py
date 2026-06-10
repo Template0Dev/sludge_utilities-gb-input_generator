@@ -159,17 +159,23 @@ def init_session(config_path: str = "config.toml"):
         choice = Prompt.ask("Choose option", choices=["1", "2", "3", "4", "5"])
 
         if choice == "1":
+            # Prompt for subfolder
+            subfolder_run = Prompt.ask("Enter subfolder for this run (leave empty for root)", default=config.dataset.subfolder)
+            run_input_base = os.path.join("input", subfolder_run) if subfolder_run else "input"
+            run_output_base = os.path.join("output", subfolder_run) if subfolder_run else "output"
+
             # Check if output is empty
-            if not check_directory_empty(output_dir):
+            if not check_directory_empty(run_output_base):
                 clear = Confirm.ask(
-                    "[bold yellow]Output directory is not empty. Clear previous files before proceeding?[/bold yellow]"
+                    f"[bold yellow]Output directory '{run_output_base}' is not empty. Clear previous files before proceeding?[/bold yellow]"
                 )
                 if clear:
-                    clear_directory(output_dir)
-                    logger.info("Cleared output directory")
+                    clear_directory(run_output_base)
+                    logger.info(f"Cleared output directory: {run_output_base}")
 
             # Check if Excel file path is valid, prompt if missing
-            excel_path = config.dataset.excel_file_name
+            excel_filename = os.path.basename(config.dataset.excel_file_name)
+            excel_path = os.path.join(run_input_base, excel_filename)
             while not os.path.exists(excel_path):
                 console.print(f"[bold red]Excel input file not found at: {excel_path}[/bold red]")
                 change = Confirm.ask("Would you like to specify a new Excel path for this run?")
@@ -184,6 +190,9 @@ def init_session(config_path: str = "config.toml"):
                     aug_cfg = config.dataset.augmentation
                     original_enabled = aug_cfg.enabled
                     original_ratio = aug_cfg.ratio
+                    original_subfolder = config.dataset.subfolder
+
+                    config.dataset.subfolder = subfolder_run
 
                     augment = Confirm.ask("Enable dataset image augmentation for this run?", default=original_enabled)
                     if augment:
@@ -198,12 +207,13 @@ def init_session(config_path: str = "config.toml"):
                         excel_path=excel_path,
                         sheet_name=config.dataset.excel_target_sheet,
                         config=config,
-                        output_dir=output_dir
+                        output_dir="output"
                     )
 
                     # Restore configuration defaults
                     aug_cfg.enabled = original_enabled
                     aug_cfg.ratio = original_ratio
+                    config.dataset.subfolder = original_subfolder
 
                     # Print summary of ignored columns
                     if ignored:
@@ -219,13 +229,16 @@ def init_session(config_path: str = "config.toml"):
 
         elif choice == "2":
             # Merge datasets
-            if not os.path.exists(output_dir):
-                console.print("[bold red]Output directory does not exist yet. Please generate datasets first.[/bold red]")
+            subfolder_run = Prompt.ask("Enter subfolder to merge datasets from", default=config.dataset.subfolder)
+            target_output_dir = os.path.join("output", subfolder_run) if subfolder_run else "output"
+
+            if not os.path.exists(target_output_dir):
+                console.print(f"[bold red]Output directory '{target_output_dir}' does not exist yet. Please generate datasets first.[/bold red]")
                 continue
 
-            files = [os.path.join(output_dir, f) for f in os.listdir(output_dir) if f.endswith((".csv", ".parquet"))]
+            files = [os.path.join(target_output_dir, f) for f in os.listdir(target_output_dir) if f.endswith((".csv", ".parquet"))]
             if not files:
-                console.print("[bold red]No CSV or Parquet files found in output/ to merge.[/bold red]")
+                console.print(f"[bold red]No CSV or Parquet files found in {target_output_dir} to merge.[/bold red]")
                 continue
 
             console.print("[bold cyan]Available datasets to merge:[/bold cyan]")
@@ -253,8 +266,8 @@ def init_session(config_path: str = "config.toml"):
 
             base_name = Prompt.ask("Enter base name for merged dataset", default="merged_metadata")
             try:
-                merge_use_case.execute(merge_list, output_dir, base_name)
-                console.print(f"[bold green]Merged dataset created: {output_dir}/{base_name}.csv and .parquet[/bold green]")
+                merge_use_case.execute(merge_list, target_output_dir, base_name)
+                console.print(f"[bold green]Merged dataset created: {target_output_dir}/{base_name}.csv and .parquet[/bold green]")
             except Exception as e:
                 logger.error(f"Failed to merge datasets: {e}")
 
@@ -267,8 +280,13 @@ def init_session(config_path: str = "config.toml"):
                 table.add_column("Value")
                 table.add_row("Excel File Name", config.dataset.excel_file_name)
                 table.add_row("Excel Target Sheet", config.dataset.excel_target_sheet)
+                table.add_row("Default Subfolder", config.dataset.subfolder if config.dataset.subfolder else "(none)")
                 table.add_row("Sludge Image Prefix", config.dataset.images.sludge_file_name_mapping)
                 table.add_row("LBA Image Prefix", config.dataset.images.lba_file_name_mapping)
+                table.add_row("Sludge Image Folder", config.dataset.images.images_sludge_folder)
+                table.add_row("LBA Image Folder", config.dataset.images.images_lba_folder)
+                table.add_row("Sludge Augmented Folder", config.dataset.images.images_sludge_augmented_folder)
+                table.add_row("LBA Augmented Folder", config.dataset.images.images_lba_augmented_folder)
                 table.add_row("Augmentation Enabled", str(config.dataset.augmentation.enabled))
                 table.add_row("Augmentation Ratio (per real)", str(config.dataset.augmentation.ratio))
                 table.add_row("Augmentation: Rotate / Crop", f"Rotate={config.dataset.augmentation.enable_rotate} / Crop={config.dataset.augmentation.enable_crop}")
@@ -282,9 +300,11 @@ def init_session(config_path: str = "config.toml"):
                     "  3. Edit Image Prefixes\n"
                     "  4. Edit Rename Mappings (Columns)\n"
                     "  5. Edit Augmentation Settings\n"
-                    "  6. Return to Main Menu"
+                    "  6. Edit Image Folder Names\n"
+                    "  7. Edit Default Subfolder\n"
+                    "  8. Return to Main Menu"
                 )
-                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6"])
+                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7", "8"])
 
                 if sub_choice == "1":
                     path = Prompt.ask("Enter Excel file path", default=config.dataset.excel_file_name)
@@ -389,12 +409,55 @@ def init_session(config_path: str = "config.toml"):
                             break
 
                 elif sub_choice == "6":
+                    while True:
+                        console.print()
+                        console.print(
+                            "[bold yellow]Image Folders Settings Menu:[/bold yellow]\n"
+                            f"  1. Sludge Folder (current: {config.dataset.images.images_sludge_folder})\n"
+                            f"  2. LBA Folder (current: {config.dataset.images.images_lba_folder})\n"
+                            f"  3. Sludge Augmented Folder (current: {config.dataset.images.images_sludge_augmented_folder})\n"
+                            f"  4. LBA Augmented Folder (current: {config.dataset.images.images_lba_augmented_folder})\n"
+                            "  5. Back"
+                        )
+                        f_choice = Prompt.ask("Choose option", choices=["1", "2", "3", "4", "5"])
+                        if f_choice == "1":
+                            folder = Prompt.ask("Enter sludge folder name", default=config.dataset.images.images_sludge_folder)
+                            config.dataset.images.images_sludge_folder = folder
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Updated sludge folder to {folder}")
+                        elif f_choice == "2":
+                            folder = Prompt.ask("Enter LBA folder name", default=config.dataset.images.images_lba_folder)
+                            config.dataset.images.images_lba_folder = folder
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Updated LBA folder to {folder}")
+                        elif f_choice == "3":
+                            folder = Prompt.ask("Enter sludge augmented folder name", default=config.dataset.images.images_sludge_augmented_folder)
+                            config.dataset.images.images_sludge_augmented_folder = folder
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Updated sludge augmented folder to {folder}")
+                        elif f_choice == "4":
+                            folder = Prompt.ask("Enter LBA augmented folder name", default=config.dataset.images.images_lba_augmented_folder)
+                            config.dataset.images.images_lba_augmented_folder = folder
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Updated LBA augmented folder to {folder}")
+                        elif f_choice == "5":
+                            break
+
+                elif sub_choice == "7":
+                    subfolder = Prompt.ask("Enter default subfolder (leave empty for none)", default=config.dataset.subfolder)
+                    config.dataset.subfolder = subfolder
+                    toml_processor.save(config, config_path)
+                    logger.info(f"Updated default subfolder to '{subfolder}'")
+
+                elif sub_choice == "8":
                     break
 
         elif choice == "4":
             # Save to artifacts
+            subfolder_run = Prompt.ask("Enter subfolder to pack artifacts from", default=config.dataset.subfolder)
+            target_output_dir = os.path.join("output", subfolder_run) if subfolder_run else "output"
             try:
-                zip_path = pack_use_case.execute(output_dir, artifacts_dir)
+                zip_path = pack_use_case.execute(target_output_dir, artifacts_dir)
                 console.print(f"[bold green]ZIP Archive created successfully at: {zip_path}[/bold green]")
             except Exception as e:
                 logger.error(f"Failed to pack artifacts: {e}")
@@ -416,7 +479,8 @@ def generate(
     augment: Optional[bool] = typer.Option(None, "--augment/--no-augment", help="Enable/disable image augmentation"),
     augment_ratio: Optional[int] = typer.Option(None, "--augment-ratio", help="Override augmentation ratio"),
     enable_rotate: Optional[bool] = typer.Option(None, "--enable-rotate/--disable-rotate", help="Toggle rotation augmentation"),
-    enable_crop: Optional[bool] = typer.Option(None, "--enable-crop/--disable-crop", help="Toggle crop augmentation")
+    enable_crop: Optional[bool] = typer.Option(None, "--enable-crop/--disable-crop", help="Toggle crop augmentation"),
+    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder name for input/output data")
 ):
     """Generate command line subcommand (non-interactive)."""
     logger = RichLogger(console)
@@ -427,9 +491,21 @@ def generate(
     config = toml_processor.load(config_path)
     ensure_default_mapping(config, toml_processor, config_path)
 
+    if subfolder is not None:
+        config.dataset.subfolder = subfolder
+
     # CLI Overrides
-    target_excel = excel_path if excel_path is not None else config.dataset.excel_file_name
     target_sheet = sheet_name if sheet_name is not None else config.dataset.excel_target_sheet
+
+    # Resolve Excel file path
+    if excel_path is not None:
+        resolved_excel_path = excel_path
+    else:
+        excel_filename = os.path.basename(config.dataset.excel_file_name)
+        if config.dataset.subfolder:
+            resolved_excel_path = os.path.join("input", config.dataset.subfolder, excel_filename)
+        else:
+            resolved_excel_path = os.path.join("input", excel_filename)
 
     if augment is not None:
         config.dataset.augmentation.enabled = augment
@@ -440,32 +516,33 @@ def generate(
     if enable_crop is not None:
         config.dataset.augmentation.enable_crop = enable_crop
 
-    if not target_excel:
+    if not resolved_excel_path:
         logger.error("No input Excel file specified in config or parameters")
         raise typer.BadParameter("Missing input Excel file.")
 
-    if not os.path.exists(target_excel):
-        logger.error(f"Excel file not found at: {target_excel}")
-        raise FileNotFoundError(f"Excel file not found at: {target_excel}")
+    if not os.path.exists(resolved_excel_path):
+        logger.error(f"Excel file not found at: {resolved_excel_path}")
+        raise FileNotFoundError(f"Excel file not found at: {resolved_excel_path}")
 
-    output_dir = "output"
-    if not check_directory_empty(output_dir):
+    active_subfolder = config.dataset.subfolder
+    output_dir_to_check = os.path.join("output", active_subfolder) if active_subfolder else "output"
+    if not check_directory_empty(output_dir_to_check):
         if clear_output_before_execution:
-            clear_directory(output_dir)
-            logger.info("Cleared output directory before generation")
+            clear_directory(output_dir_to_check)
+            logger.info(f"Cleared output directory '{output_dir_to_check}' before generation")
         else:
-            logger.error("Output directory is not empty and --clear-output-before-execution was not provided")
+            logger.error(f"Output directory '{output_dir_to_check}' is not empty and --clear-output-before-execution was not provided")
             raise ValueError(
-                "Output directory contains files. Either empty it manually or pass the "
+                f"Output directory '{output_dir_to_check}' contains files. Either empty it manually or pass the "
                 "--clear-output-before-execution option."
             )
 
     try:
         ignored = generate_use_case.execute(
-            excel_path=target_excel,
+            excel_path=resolved_excel_path,
             sheet_name=target_sheet,
             config=config,
-            output_dir=output_dir
+            output_dir="output"
         )
 
         # Output ignored columns to terminal
@@ -484,14 +561,20 @@ def generate(
 @app.command(help="Merge separate datasets into a single master metadata file.")
 def merge(
     inputs: str = typer.Option(..., "--inputs", "-i", help="Comma-separated file paths to merge"),
-    output_dir: str = typer.Option("output", "--output-dir", "-d", help="Directory to save merged files"),
-    base_name: str = typer.Option("merged_metadata", "--base-name", "-n", help="Base name of output files")
+    output_dir: Optional[str] = typer.Option(None, "--output-dir", "-d", help="Directory to save merged files"),
+    base_name: str = typer.Option("merged_metadata", "--base-name", "-n", help="Base name of output files"),
+    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder name for input/output data"),
+    config_path: str = typer.Option("config.toml", "--config", "-c", help="Path to config TOML file")
 ):
     """Merge command line subcommand (non-interactive)."""
     logger = RichLogger(console)
     logger.info("Running command: merge")
 
-    _, _, merge_use_case, _ = get_services(logger)
+    toml_processor, _, merge_use_case, _ = get_services(logger)
+    config = toml_processor.load(config_path)
+
+    active_subfolder = subfolder if subfolder is not None else config.dataset.subfolder
+    target_output_dir = output_dir if output_dir is not None else (os.path.join("output", active_subfolder) if active_subfolder else "output")
 
     file_paths = [path.strip() for path in inputs.split(",") if path.strip()]
     if not file_paths:
@@ -499,7 +582,7 @@ def merge(
         raise typer.BadParameter("Provide at least one input file path.")
 
     try:
-        merge_use_case.execute(file_paths, output_dir, base_name)
+        merge_use_case.execute(file_paths, target_output_dir, base_name)
     except Exception as e:
         logger.error(f"Merge failed: {e}")
         sys.exit(1)
@@ -507,17 +590,23 @@ def merge(
 
 @app.command(help="Package all generated files into a ZIP archive inside artifacts/.")
 def pack(
-    output_dir: str = typer.Option("output", "--output-dir", help="Source folder to package"),
-    artifacts_dir: str = typer.Option("artifacts", "--artifacts-dir", help="Destination folder for archive")
+    output_dir: Optional[str] = typer.Option(None, "--output-dir", help="Source folder to package"),
+    artifacts_dir: str = typer.Option("artifacts", "--artifacts-dir", help="Destination folder for archive"),
+    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder to package"),
+    config_path: str = typer.Option("config.toml", "--config", "-c", help="Path to config TOML file")
 ):
     """Pack command line subcommand (non-interactive)."""
     logger = RichLogger(console)
     logger.info("Running command: pack")
 
-    _, _, _, pack_use_case = get_services(logger)
+    toml_processor, _, _, pack_use_case = get_services(logger)
+    config = toml_processor.load(config_path)
+
+    active_subfolder = subfolder if subfolder is not None else config.dataset.subfolder
+    target_output_dir = output_dir if output_dir is not None else (os.path.join("output", active_subfolder) if active_subfolder else "output")
 
     try:
-        zip_path = pack_use_case.execute(output_dir, artifacts_dir)
+        zip_path = pack_use_case.execute(target_output_dir, artifacts_dir)
         console.print(f"[bold green]ZIP archive packaged at: {zip_path}[/bold green]")
     except Exception as e:
         logger.error(f"Packing failed: {e}")

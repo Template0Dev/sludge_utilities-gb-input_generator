@@ -9,21 +9,33 @@ from typing import Dict, Any
 
 @dataclass
 class ImagesConfig:
-    """Configuration for image mapping names."""
+    """Configuration for image mapping names and folder paths."""
     sludge_file_name_mapping: str = "Шлам"
     lba_file_name_mapping: str = "ЛБА"
+    images_sludge_folder: str = "images-sludge"
+    images_lba_folder: str = "images-lba"
+    images_sludge_augmented_folder: str = "images-sludge-augmented"
+    images_lba_augmented_folder: str = "images-lba-augmented"
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ImagesConfig":
         return cls(
             sludge_file_name_mapping=data.get("sludge_file_name_mapping", "Шлам"),
-            lba_file_name_mapping=data.get("lba_file_name_mapping", "ЛБА")
+            lba_file_name_mapping=data.get("lba_file_name_mapping", "ЛБА"),
+            images_sludge_folder=data.get("images_sludge_folder", "images-sludge"),
+            images_lba_folder=data.get("images_lba_folder", "images-lba"),
+            images_sludge_augmented_folder=data.get("images_sludge_augmented_folder", "images-sludge-augmented"),
+            images_lba_augmented_folder=data.get("images_lba_augmented_folder", "images-lba-augmented")
         )
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "sludge_file_name_mapping": self.sludge_file_name_mapping,
-            "lba_file_name_mapping": self.lba_file_name_mapping
+            "lba_file_name_mapping": self.lba_file_name_mapping,
+            "images_sludge_folder": self.images_sludge_folder,
+            "images_lba_folder": self.images_lba_folder,
+            "images_sludge_augmented_folder": self.images_sludge_augmented_folder,
+            "images_lba_augmented_folder": self.images_lba_augmented_folder
         }
 
 
@@ -56,8 +68,9 @@ class AugmentationConfig:
 @dataclass
 class DatasetConfig:
     """Configuration for dataset generation."""
-    excel_file_name: str = "input/input_data.xlsx"
+    excel_file_name: str = "input_data.xlsx"
     excel_target_sheet: str = "Лист1"
+    subfolder: str = ""
     rename_mapping: Dict[str, str] = field(default_factory=dict)
     images: ImagesConfig = field(default_factory=ImagesConfig)
     augmentation: AugmentationConfig = field(default_factory=AugmentationConfig)
@@ -67,8 +80,9 @@ class DatasetConfig:
         images_data = data.get("images", {})
         aug_data = data.get("augmentation", {})
         return cls(
-            excel_file_name=data.get("excel_file_name", "input/input_data.xlsx"),
+            excel_file_name=data.get("excel_file_name", "input_data.xlsx"),
             excel_target_sheet=data.get("excel_target_sheet", "Лист1"),
+            subfolder=data.get("subfolder", ""),
             rename_mapping=dict(data.get("rename_mapping", {})),
             images=ImagesConfig.from_dict(images_data),
             augmentation=AugmentationConfig.from_dict(aug_data)
@@ -78,6 +92,7 @@ class DatasetConfig:
         return {
             "excel_file_name": self.excel_file_name,
             "excel_target_sheet": self.excel_target_sheet,
+            "subfolder": self.subfolder,
             "rename_mapping": self.rename_mapping,
             "images": self.images.to_dict(),
             "augmentation": self.augmentation.to_dict()

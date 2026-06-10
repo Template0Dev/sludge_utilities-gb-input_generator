@@ -1,6 +1,7 @@
 [dataset]
-excel_file_name = "input/input_data.xlsx"
+excel_file_name = "input_data.xlsx"
 excel_target_sheet = "Лист1"
+subfolder = ""
 
 [dataset.rename_mapping]
 "ID Скважины" = "well_id"
@@ -32,3 +33,7 @@ excel_target_sheet = "Лист1"
 [dataset.images]
 sludge_file_name_mapping = "Шлам"
 lba_file_name_mapping = "ЛБА"
+images_sludge_folder = "images-sludge"
+images_lba_folder = "images-lba"
+images_sludge_augmented_folder = "images-sludge-augmented"
+images_lba_augmented_folder = "images-lba-augmented"

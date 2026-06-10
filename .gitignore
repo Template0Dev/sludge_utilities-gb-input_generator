@@ -19,19 +19,12 @@ artifacts/*
 
 logs
 
-input/**.xlsx
-input/images-lba/**.png
-input/images-lba/**.jpg
-input/images-sludge/**.png
-input/images-sludge/**.jpg
+input/**
+!input/
+!input/**/
+!input/**/.gitkeep
 
-output/**.csv
-output/**.parquet
-output/images-lba/**.png
-output/images-lba/**.jpg
-output/images-sludge-augmented/**.png
-output/images-sludge-augmented/**.jpg
-output/images-sludge/**.png
-output/images-sludge/**.jpg
-output/images-sludge-augmented/**.png
-output/images-sludge-augmented/**.jpg
+output/**
+!output/
+!output/**/
+!output/**/.gitkeep
