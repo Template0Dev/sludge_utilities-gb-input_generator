@@ -13,7 +13,7 @@ from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
-from gb_input_generator.domain.models.config import Config, DatasetConfig, ImagesConfig
+from gb_input_generator.domain.models.config import Config, DatasetConfig, ImagesConfig, AugmentationConfig
 from gb_input_generator.presentation.rich_logger import RichLogger
 from gb_input_generator.application.interfaces.dataset_exporter_factory import DatasetExporterFactory
 from gb_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
@@ -148,7 +148,7 @@ def init_session(config_path: str = "config.toml"):
         console.print()
         console.print(Panel.fit(
             "[bold cyan]GB Dataset Generator - Interactive Session[/bold cyan]\n"
-            "[green]1. Generate Dataset[/green] (CSV & Parquet)\n"
+            "[green]1. Generate Dataset[/green] (CSV & Parquet, Image Copying)\n"
             "[green]2. Merge Separate Datasets into One[/green]\n"
             "[green]3. Configure Application Settings[/green]\n"
             "[green]4. Save Processed Dataset to Artifacts[/green] (ZIP)\n"
@@ -180,6 +180,19 @@ def init_session(config_path: str = "config.toml"):
                     break
             else:
                 try:
+                    # Prompt for temporary augmentation overrides if disabled in config
+                    aug_cfg = config.dataset.augmentation
+                    original_enabled = aug_cfg.enabled
+                    original_ratio = aug_cfg.ratio
+
+                    augment = Confirm.ask("Enable dataset image augmentation for this run?", default=original_enabled)
+                    if augment:
+                        ratio = int(Prompt.ask("Enter amount of augmented images per real one", default=str(original_ratio)))
+                        aug_cfg.enabled = True
+                        aug_cfg.ratio = ratio
+                    else:
+                        aug_cfg.enabled = False
+
                     # Run generation
                     ignored = generate_use_case.execute(
                         excel_path=excel_path,
@@ -188,7 +201,11 @@ def init_session(config_path: str = "config.toml"):
                         output_dir=output_dir
                     )
 
-                    # Print summary
+                    # Restore configuration defaults
+                    aug_cfg.enabled = original_enabled
+                    aug_cfg.ratio = original_ratio
+
+                    # Print summary of ignored columns
                     if ignored:
                         table = Table(title="Ignored Columns Summary", show_header=True, header_style="bold yellow")
                         table.add_column("Column Header (Ignored)", style="dim")
@@ -252,6 +269,9 @@ def init_session(config_path: str = "config.toml"):
                 table.add_row("Excel Target Sheet", config.dataset.excel_target_sheet)
                 table.add_row("Sludge Image Prefix", config.dataset.images.sludge_file_name_mapping)
                 table.add_row("LBA Image Prefix", config.dataset.images.lba_file_name_mapping)
+                table.add_row("Augmentation Enabled", str(config.dataset.augmentation.enabled))
+                table.add_row("Augmentation Ratio (per real)", str(config.dataset.augmentation.ratio))
+                table.add_row("Augmentation: Rotate / Crop", f"Rotate={config.dataset.augmentation.enable_rotate} / Crop={config.dataset.augmentation.enable_crop}")
                 table.add_row("Mapped Columns Count", str(len(config.dataset.rename_mapping)))
                 console.print(table)
 
@@ -261,9 +281,10 @@ def init_session(config_path: str = "config.toml"):
                     "  2. Edit Target Sheet name\n"
                     "  3. Edit Image Prefixes\n"
                     "  4. Edit Rename Mappings (Columns)\n"
-                    "  5. Return to Main Menu"
+                    "  5. Edit Augmentation Settings\n"
+                    "  6. Return to Main Menu"
                 )
-                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5"])
+                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6"])
 
                 if sub_choice == "1":
                     path = Prompt.ask("Enter Excel file path", default=config.dataset.excel_file_name)
@@ -288,7 +309,7 @@ def init_session(config_path: str = "config.toml"):
                 elif sub_choice == "4":
                     while True:
                         console.print()
-                        map_table = Table(title="Mapped Column renames", show_header=True, header_style="bold magenta")
+                        map_table = Table(title="Mapped Column Renames", show_header=True, header_style="bold magenta")
                         map_table.add_column("Original Excel Column", style="green")
                         map_table.add_column("Mapped English Name", style="cyan")
                         for k, v in config.dataset.rename_mapping.items():
@@ -331,6 +352,43 @@ def init_session(config_path: str = "config.toml"):
                             break
 
                 elif sub_choice == "5":
+                    while True:
+                        console.print()
+                        console.print(
+                            "[bold yellow]Augmentation Settings Menu:[/bold yellow]\n"
+                            f"  1. Toggle Augmentation (current: {config.dataset.augmentation.enabled})\n"
+                            f"  2. Edit Augmentation Ratio (current: {config.dataset.augmentation.ratio})\n"
+                            f"  3. Toggle Rotate (current: {config.dataset.augmentation.enable_rotate})\n"
+                            f"  4. Toggle Crop (current: {config.dataset.augmentation.enable_crop})\n"
+                            "  5. Back"
+                        )
+                        aug_choice = Prompt.ask("Choose option", choices=["1", "2", "3", "4", "5"])
+
+                        if aug_choice == "1":
+                            config.dataset.augmentation.enabled = not config.dataset.augmentation.enabled
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Augmentation status set to {config.dataset.augmentation.enabled}")
+
+                        elif aug_choice == "2":
+                            ratio = int(Prompt.ask("Enter ratio (augmented images per real)", default=str(config.dataset.augmentation.ratio)))
+                            config.dataset.augmentation.ratio = ratio
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Augmentation ratio set to {ratio}")
+
+                        elif aug_choice == "3":
+                            config.dataset.augmentation.enable_rotate = not config.dataset.augmentation.enable_rotate
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Augmentation rotate status set to {config.dataset.augmentation.enable_rotate}")
+
+                        elif aug_choice == "4":
+                            config.dataset.augmentation.enable_crop = not config.dataset.augmentation.enable_crop
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Augmentation crop status set to {config.dataset.augmentation.enable_crop}")
+
+                        elif aug_choice == "5":
+                            break
+
+                elif sub_choice == "6":
                     break
 
         elif choice == "4":
@@ -354,7 +412,11 @@ def generate(
     sheet_name: Optional[str] = typer.Option(None, "--sheet-name", "-s", help="Override config Excel target sheet name"),
     clear_output_before_execution: bool = typer.Option(
         False, "--clear-output-before-execution", help="Clear output directory if not empty"
-    )
+    ),
+    augment: Optional[bool] = typer.Option(None, "--augment/--no-augment", help="Enable/disable image augmentation"),
+    augment_ratio: Optional[int] = typer.Option(None, "--augment-ratio", help="Override augmentation ratio"),
+    enable_rotate: Optional[bool] = typer.Option(None, "--enable-rotate/--disable-rotate", help="Toggle rotation augmentation"),
+    enable_crop: Optional[bool] = typer.Option(None, "--enable-crop/--disable-crop", help="Toggle crop augmentation")
 ):
     """Generate command line subcommand (non-interactive)."""
     logger = RichLogger(console)
@@ -368,6 +430,15 @@ def generate(
     # CLI Overrides
     target_excel = excel_path if excel_path is not None else config.dataset.excel_file_name
     target_sheet = sheet_name if sheet_name is not None else config.dataset.excel_target_sheet
+
+    if augment is not None:
+        config.dataset.augmentation.enabled = augment
+    if augment_ratio is not None:
+        config.dataset.augmentation.ratio = augment_ratio
+    if enable_rotate is not None:
+        config.dataset.augmentation.enable_rotate = enable_rotate
+    if enable_crop is not None:
+        config.dataset.augmentation.enable_crop = enable_crop
 
     if not target_excel:
         logger.error("No input Excel file specified in config or parameters")

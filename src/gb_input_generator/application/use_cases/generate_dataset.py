@@ -1,11 +1,12 @@
 """
-Generate dataset use case.
+Generate dataset usecase.
 Application layer.
 """
 
 import os
-from typing import Any, List, Set
+from typing import Any, List
 import pandas as pd
+from cuid2 import cuid_wrapper
 
 from gb_input_generator.domain.models.config import Config
 from gb_input_generator.domain.services.image_mapper import get_image_filename_pattern
@@ -15,7 +16,7 @@ from gb_input_generator.application.use_cases.export_dataset import ExportDatase
 
 
 class GenerateDatasetUseCase:
-    """Use case to load Excel data, map images, filter columns, and export to CSV/Parquet."""
+    """Use case to load Excel data, copy/rename images, run augmentation, and export."""
 
     def __init__(
         self,
@@ -28,13 +29,14 @@ class GenerateDatasetUseCase:
         self.image_storage = image_storage
         self.export_use_case = export_use_case
         self.logger = logger
+        self.cuid_generator = cuid_wrapper()
 
     def execute(self, excel_path: str, sheet_name: str, config: Config, output_dir: str) -> List[str]:
         """
-        Execute the dataset generation.
+        Execute dataset generation with image copying, renaming, and augmentation.
         Returns a list of ignored column names.
         """
-        self.logger.info(f"Starting dataset generation from {excel_path} (sheet: {sheet_name})")
+        self.logger.info(f"Starting dataset generation from {excel_path}")
 
         if not os.path.exists(excel_path):
             self.logger.error(f"Excel input file not found at {excel_path}")
@@ -46,17 +48,14 @@ class GenerateDatasetUseCase:
             self.logger.warning("Loaded Excel sheet is empty")
             return []
 
-        # 2. Skip units row if detected (usually contains non-numeric strings like "м" or "%")
-        # In our spreadsheet example, row index 0 contains the units.
-        # We will drop it and reset the index.
+        # 2. Skip units row if detected
         if len(df) > 0:
             first_row = df.iloc[0]
-            # Simple check if first row contains common unit strings
             if any(isinstance(val, str) and val in ("м", "%", "мг/см^3", "абс. %") for val in first_row):
                 self.logger.info("Units row detected and removed from dataset values")
                 df = df.iloc[1:].reset_index(drop=True)
 
-        # 3. Identify and rename columns based on rename_mapping
+        # 3. Filter and rename columns
         rename_map = config.dataset.rename_mapping
         excel_columns = list(df.columns)
         ignored_cols: List[str] = []
@@ -71,61 +70,174 @@ class GenerateDatasetUseCase:
                 ignored_cols.append(col)
                 self.logger.warning(f"Header '{col}' found in file but not in config rename_mapping. Ignored.")
 
-        # Keep only mapped columns and rename them
         df = df[columns_to_keep].rename(columns=rename_dict)
 
-        # 4. Verify start and end intervals are present in the mapped columns
-        if "interval_start" not in df.columns or "interval_end" not in df.columns:
-            self.logger.error("Mapped target_props must contain mappings for 'interval_start' and 'interval_end'")
-            raise ValueError(
-                "Config's rename_mapping must specify mappings for 'interval_start' and 'interval_end' "
-                "to allow image mapping by interval."
-            )
+        # 4. Verify intervals and well_id are mapped
+        required_cols = {"interval_start", "interval_end", "well_id"}
+        missing_req = required_cols - set(df.columns)
+        if missing_req:
+            self.logger.error(f"Mapped rename_mapping is missing required columns: {missing_req}")
+            raise ValueError(f"Rename mapping must contain mappings for: {missing_req}")
 
-        # 5. Coerce intervals to integers and drop rows without valid intervals
+        # Coerce intervals and well_id to numeric
         df["interval_start"] = pd.to_numeric(df["interval_start"], errors="coerce")
         df["interval_end"] = pd.to_numeric(df["interval_end"], errors="coerce")
-        df = df.dropna(subset=["interval_start", "interval_end"])
+        df["well_id"] = pd.to_numeric(df["well_id"], errors="coerce")
+        df = df.dropna(subset=["interval_start", "interval_end", "well_id"])
+        
         df["interval_start"] = df["interval_start"].astype(int)
         df["interval_end"] = df["interval_end"].astype(int)
+        df["well_id"] = df["well_id"].astype(int)
 
-        # 6. Map sludge and LBA images by interval
-        sludge_paths: List[str] = []
-        lba_paths: List[str] = []
-
+        # 5. Process records and copy/rename images
         sludge_prefix = config.dataset.images.sludge_file_name_mapping
         lba_prefix = config.dataset.images.lba_file_name_mapping
-
         sludge_dir = "input/images-sludge"
         lba_dir = "input/images-lba"
 
+        output_sludge_dir = os.path.join(output_dir, "images-sludge")
+        output_lba_dir = os.path.join(output_dir, "images-lba")
+        output_sludge_aug_dir = os.path.join(output_dir, "images-sludge-augmented")
+        output_lba_aug_dir = os.path.join(output_dir, "images-lba-augmented")
+
+        os.makedirs(output_sludge_dir, exist_ok=True)
+        os.makedirs(output_lba_dir, exist_ok=True)
+
+        processed_rows: List[dict] = []
+        real_rows_with_images: List[dict] = []
+
         for _, row in df.iterrows():
-            start = int(row["interval_start"])
-            end = int(row["interval_end"])
+            row_dict = row.to_dict()
+            well_id = int(row_dict["well_id"])
+            start = int(row_dict["interval_start"])
+            end = int(row_dict["interval_end"])
 
-            # Map Sludge
+            # Find original images
             sludge_pattern = get_image_filename_pattern(sludge_prefix, start, end)
-            sludge_path = self.image_storage.find_image(sludge_dir, sludge_pattern)
-            if not sludge_path:
-                self.logger.warning(f"Sludge image not found for interval {start}-{end}")
-                sludge_paths.append("")
-            else:
-                sludge_paths.append(sludge_path)
+            orig_sludge_path = self.image_storage.find_image(sludge_dir, sludge_pattern)
 
-            # Map LBA
             lba_pattern = get_image_filename_pattern(lba_prefix, start, end)
-            lba_path = self.image_storage.find_image(lba_dir, lba_pattern)
-            if not lba_path:
-                self.logger.warning(f"LBA image not found for interval {start}-{end}")
-                lba_paths.append("")
-            else:
-                lba_paths.append(lba_path)
+            orig_lba_path = self.image_storage.find_image(lba_dir, lba_pattern)
 
-        df["sludge_image_path"] = sludge_paths
-        df["lba_image_path"] = lba_paths
+            # Skip rows with no images (neither sludge nor lba is found)
+            if not orig_sludge_path and not orig_lba_path:
+                self.logger.warning(f"Skipping row for well {well_id} interval {start}-{end}: no images found on disk")
+                continue
+
+            # Process Sludge
+            new_sludge_path = ""
+            if orig_sludge_path:
+                ext = os.path.splitext(orig_sludge_path)[1].lstrip('.')
+                if not ext:
+                    ext = "png"
+                cuid = self.cuid_generator()
+                filename = f"{well_id}-sludge-{start}_{end}-{cuid}.{ext}"
+                dst_path = os.path.join(output_sludge_dir, filename).replace("\\", "/")
+                
+                try:
+                    self.image_storage.copy_image(orig_sludge_path, dst_path)
+                    new_sludge_path = dst_path
+                except Exception as e:
+                    self.logger.error(f"Failed to copy sludge image {orig_sludge_path}: {e}")
+
+            # Process LBA
+            new_lba_path = ""
+            if orig_lba_path:
+                ext = os.path.splitext(orig_lba_path)[1].lstrip('.')
+                if not ext:
+                    ext = "png"
+                cuid = self.cuid_generator()
+                filename = f"{well_id}-lba-{start}_{end}-{cuid}.{ext}"
+                dst_path = os.path.join(output_lba_dir, filename).replace("\\", "/")
+                
+                try:
+                    self.image_storage.copy_image(orig_lba_path, dst_path)
+                    new_lba_path = dst_path
+                except Exception as e:
+                    self.logger.error(f"Failed to copy LBA image {orig_lba_path}: {e}")
+
+            row_dict["sludge_image_path"] = new_sludge_path
+            row_dict["lba_image_path"] = new_lba_path
+            row_dict["is_augmented"] = False
+
+            processed_rows.append(row_dict)
+            real_rows_with_images.append(row_dict)
+
+        # 6. Apply Augmentation if enabled
+        aug_cfg = config.dataset.augmentation
+        if aug_cfg.enabled and (aug_cfg.enable_rotate or aug_cfg.enable_crop) and real_rows_with_images:
+            self.logger.info(f"Applying image augmentation (ratio: {aug_cfg.ratio}x)")
+            os.makedirs(output_sludge_aug_dir, exist_ok=True)
+            os.makedirs(output_lba_aug_dir, exist_ok=True)
+
+            for base_row in real_rows_with_images:
+                well_id = int(base_row["well_id"])
+                start = int(base_row["interval_start"])
+                end = int(base_row["interval_end"])
+                
+                orig_sludge = base_row["sludge_image_path"]
+                orig_lba = base_row["lba_image_path"]
+
+                for _ in range(aug_cfg.ratio):
+                    aug_row = dict(base_row)
+                    aug_row["is_augmented"] = True
+
+                    # Augment Sludge Image
+                    if orig_sludge and os.path.exists(orig_sludge):
+                        ext = os.path.splitext(orig_sludge)[1].lstrip('.')
+                        if not ext:
+                            ext = "png"
+                        cuid = self.cuid_generator()
+                        filename = f"{well_id}-sludge-{start}_{end}-{cuid}.{ext}"
+                        dst_path = os.path.join(output_sludge_aug_dir, filename).replace("\\", "/")
+                        
+                        try:
+                            self.image_storage.create_augmented_image(
+                                src_path=orig_sludge,
+                                dst_path=dst_path,
+                                enable_rotate=aug_cfg.enable_rotate,
+                                enable_crop=aug_cfg.enable_crop
+                            )
+                            aug_row["sludge_image_path"] = dst_path
+                        except Exception as e:
+                            self.logger.error(f"Failed to augment sludge image {orig_sludge}: {e}")
+                            aug_row["sludge_image_path"] = ""
+                    else:
+                        aug_row["sludge_image_path"] = ""
+
+                    # Augment LBA Image
+                    if orig_lba and os.path.exists(orig_lba):
+                        ext = os.path.splitext(orig_lba)[1].lstrip('.')
+                        if not ext:
+                            ext = "png"
+                        cuid = self.cuid_generator()
+                        filename = f"{well_id}-lba-{start}_{end}-{cuid}.{ext}"
+                        dst_path = os.path.join(output_lba_aug_dir, filename).replace("\\", "/")
+                        
+                        try:
+                            self.image_storage.create_augmented_image(
+                                src_path=orig_lba,
+                                dst_path=dst_path,
+                                enable_rotate=aug_cfg.enable_rotate,
+                                enable_crop=aug_cfg.enable_crop
+                            )
+                            aug_row["lba_image_path"] = dst_path
+                        except Exception as e:
+                            self.logger.error(f"Failed to augment LBA image {orig_lba}: {e}")
+                            aug_row["lba_image_path"] = ""
+                    else:
+                        aug_row["lba_image_path"] = ""
+
+                    processed_rows.append(aug_row)
+
+        if not processed_rows:
+            self.logger.warning("No records were generated in the dataset (all Excel rows skipped/no images found)")
+            df_out = pd.DataFrame(columns=list(rename_map.values()) + ["sludge_image_path", "lba_image_path", "is_augmented"])
+        else:
+            df_out = pd.DataFrame(processed_rows)
 
         # 7. Export dataset simultaneously to CSV and Parquet
-        self.export_use_case.execute(df, output_dir, "metadata")
+        self.export_use_case.execute(df_out, output_dir, "metadata")
         self.logger.info("Dataset generated and exported successfully as metadata.csv and metadata.parquet")
 
         return ignored_cols
