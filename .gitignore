@@ -8,3 +8,30 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Application generated files
+logs/*
+!logs/.gitkeep
+artifacts/*
+!artifacts/.gitkeep
+
+.vscode
+
+logs
+
+input/**.xlsx
+input/images-lba/**.png
+input/images-lba/**.jpg
+input/images-sludge/**.png
+input/images-sludge/**.jpg
+
+output/**.csv
+output/**.parquet
+output/images-lba/**.png
+output/images-lba/**.jpg
+output/images-sludge-augmented/**.png
+output/images-sludge-augmented/**.jpg
+output/images-sludge/**.png
+output/images-sludge/**.jpg
+output/images-sludge-augmented/**.png
+output/images-sludge-augmented/**.jpg

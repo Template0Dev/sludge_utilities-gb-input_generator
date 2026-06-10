@@ -4,16 +4,450 @@ Presentation layer.
 """
 
 import os
-import re
+import shutil
 import sys
-import argparse
 from typing import List, Optional
-
+import typer
 from rich.console import Console
-from rich.panel import panel
-from rich.prompt import prompt
-from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.panel import Panel
+from rich.prompt import Confirm, Prompt
+from rich.table import Table
 
+from gb_input_generator.domain.models.config import Config, DatasetConfig, ImagesConfig
 from gb_input_generator.presentation.rich_logger import RichLogger
-    
+from gb_input_generator.application.interfaces.dataset_exporter_factory import DatasetExporterFactory
+from gb_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
+from gb_input_generator.application.use_cases.generate_dataset import GenerateDatasetUseCase
+from gb_input_generator.application.use_cases.merge_datasets import MergeDatasetsUseCase
+from gb_input_generator.application.use_cases.pack_artifacts import PackArtifactsUseCase
+from gb_input_generator.infrastructure.storage.toml_config_processor import TOMLConfigProcessor
+from gb_input_generator.infrastructure.storage.excel_dataset_reader import ExcelDatasetReader
+from gb_input_generator.infrastructure.storage.joblib_dataset_processor import JoblibDatasetProcessor
+from gb_input_generator.infrastructure.storage.csv_dataset_exporter import CsvDatasetExporter
+from gb_input_generator.infrastructure.storage.local_image_storage import LocalImageStorage
+from gb_input_generator.infrastructure.storage.zip_archive_service import ZipArchiveService
 
+
+app = typer.Typer(
+    help="Gradient Boosting Model Learning Dataset Preparation App",
+    no_args_is_help=True
+)
+
+console = Console()
+
+DEFAULT_RENAME_MAPPING = {
+    "ID Скважины": "well_id",
+    "№ прибора": "device_no",
+    "Начало интервала": "interval_start",
+    "Конец интервала": "interval_end",
+    "Песчаник в шламе": "sandstone_sludge",
+    "Алевролит в шламе": "siltstone_sludge",
+    "Аргиллит в шламе": "claystone_sludge",
+    "Радиолярит в шламе": "radiolarian_sludge",
+    "Уголь в шламе": "coal_sludge",
+    "звестняк в шламе": "limestone_sludge",
+    "Глина в шламе": "clay_sludge",
+    "Прочее в шламе": "other_sludge",
+    "Балл ЛБА": "lba_score",
+    "Цвет ЛБА": "lba_color",
+    "Тип ЛБА": "lba_type",
+    "Удельная нефтенасыщенность": "oil_saturation",
+    "Гранулы >0,2 (мм)": "granules_gt_02",
+    "Гранулы 0,2-0,4 (мм)": "granules_02_04",
+    "Гранулы <0,04 (мм)": "granules_lt_004",
+    "Кальцит по карбонатометрии": "calcite_carbonatometry",
+    "Доломит по карбонатометрии": "dolomite_carbonatometry",
+    "Н.О. по карбонатометрии": "insoluble_carbonatometry",
+    "Сумма УВ": "total_hc",
+    "Литологическое описание": "lithological_description",
+    "Оценка насыщения": "saturation_estimate"
+}
+
+
+def get_services(logger: RichLogger):
+    """Dependency injection helper."""
+    toml_processor = TOMLConfigProcessor()
+    excel_reader = ExcelDatasetReader()
+    local_storage = LocalImageStorage()
+    zip_service = ZipArchiveService()
+    csv_exporter = CsvDatasetExporter()
+    joblib_exporter = JoblibDatasetProcessor()
+
+    exporter_factory = DatasetExporterFactory({
+        "csv": csv_exporter,
+        "parquet": joblib_exporter
+    })
+
+    export_use_case = ExportDatasetUseCase(exporter_factory)
+
+    generate_use_case = GenerateDatasetUseCase(
+        dataset_reader=excel_reader,
+        image_storage=local_storage,
+        export_use_case=export_use_case,
+        logger=logger
+    )
+
+    merge_use_case = MergeDatasetsUseCase(
+        export_use_case=export_use_case,
+        logger=logger
+    )
+
+    pack_use_case = PackArtifactsUseCase(
+        archive_service=zip_service,
+        logger=logger
+    )
+
+    return toml_processor, generate_use_case, merge_use_case, pack_use_case
+
+
+def clear_directory(path: str) -> None:
+    """Utility to clear a directory of files and subfolders, keeping .gitkeep."""
+    if not os.path.exists(path):
+        return
+    for item in os.listdir(path):
+        if item == ".gitkeep":
+            continue
+        item_path = os.path.join(path, item)
+        if os.path.isdir(item_path):
+            shutil.rmtree(item_path)
+        else:
+            os.remove(item_path)
+
+
+def check_directory_empty(path: str) -> bool:
+    """Utility to check if directory has files besides .gitkeep."""
+    if not os.path.exists(path):
+        return True
+    files = [f for f in os.listdir(path) if f != ".gitkeep"]
+    return len(files) == 0
+
+
+def ensure_default_mapping(config: Config, toml_processor: TOMLConfigProcessor, config_path: str) -> None:
+    """Initializes the config file with the default 25 column rename mapping if empty."""
+    if not config.dataset.rename_mapping:
+        config.dataset.rename_mapping = dict(DEFAULT_RENAME_MAPPING)
+        toml_processor.save(config, config_path)
+
+
+@app.command(help="Start the interactive dashboard/session.")
+def init_session(config_path: str = "config.toml"):
+    """Interactive CLI menu entrypoint."""
+    logger = RichLogger(console)
+    logger.info("Initializing interactive console session")
+
+    toml_processor, generate_use_case, merge_use_case, pack_use_case = get_services(logger)
+
+    # Load configuration
+    config = toml_processor.load(config_path)
+    ensure_default_mapping(config, toml_processor, config_path)
+
+    output_dir = "output"
+    artifacts_dir = "artifacts"
+
+    while True:
+        console.print()
+        console.print(Panel.fit(
+            "[bold cyan]GB Dataset Generator - Interactive Session[/bold cyan]\n"
+            "[green]1. Generate Dataset[/green] (CSV & Parquet)\n"
+            "[green]2. Merge Separate Datasets into One[/green]\n"
+            "[green]3. Configure Application Settings[/green]\n"
+            "[green]4. Save Processed Dataset to Artifacts[/green] (ZIP)\n"
+            "[red]5. Close Application[/red]",
+            border_style="cyan"
+        ))
+
+        choice = Prompt.ask("Choose option", choices=["1", "2", "3", "4", "5"])
+
+        if choice == "1":
+            # Check if output is empty
+            if not check_directory_empty(output_dir):
+                clear = Confirm.ask(
+                    "[bold yellow]Output directory is not empty. Clear previous files before proceeding?[/bold yellow]"
+                )
+                if clear:
+                    clear_directory(output_dir)
+                    logger.info("Cleared output directory")
+
+            # Check if Excel file path is valid, prompt if missing
+            excel_path = config.dataset.excel_file_name
+            while not os.path.exists(excel_path):
+                console.print(f"[bold red]Excel input file not found at: {excel_path}[/bold red]")
+                change = Confirm.ask("Would you like to specify a new Excel path for this run?")
+                if change:
+                    excel_path = Prompt.ask("Enter Excel file path")
+                else:
+                    console.print("[yellow]Returning to main menu.[/yellow]")
+                    break
+            else:
+                try:
+                    # Run generation
+                    ignored = generate_use_case.execute(
+                        excel_path=excel_path,
+                        sheet_name=config.dataset.excel_target_sheet,
+                        config=config,
+                        output_dir=output_dir
+                    )
+
+                    # Print summary
+                    if ignored:
+                        table = Table(title="Ignored Columns Summary", show_header=True, header_style="bold yellow")
+                        table.add_column("Column Header (Ignored)", style="dim")
+                        for col in ignored:
+                            table.add_row(col)
+                        console.print(table)
+                    else:
+                        console.print("[bold green]Success: All columns in the Excel sheet were mapped and generated![/bold green]")
+                except Exception as e:
+                    logger.error(f"Failed to generate dataset: {e}")
+
+        elif choice == "2":
+            # Merge datasets
+            if not os.path.exists(output_dir):
+                console.print("[bold red]Output directory does not exist yet. Please generate datasets first.[/bold red]")
+                continue
+
+            files = [os.path.join(output_dir, f) for f in os.listdir(output_dir) if f.endswith((".csv", ".parquet"))]
+            if not files:
+                console.print("[bold red]No CSV or Parquet files found in output/ to merge.[/bold red]")
+                continue
+
+            console.print("[bold cyan]Available datasets to merge:[/bold cyan]")
+            for idx, f in enumerate(files, 1):
+                console.print(f"  {idx}. {os.path.basename(f)} ({f})")
+
+            selections = Prompt.ask(
+                "Enter file numbers to merge (comma separated, e.g. 1,2) or 'all' to select all"
+            )
+
+            merge_list = []
+            if selections.lower() == "all":
+                merge_list = files
+            else:
+                try:
+                    indices = [int(x.strip()) - 1 for x in selections.split(",") if x.strip()]
+                    merge_list = [files[i] for i in indices if 0 <= i < len(files)]
+                except Exception:
+                    console.print("[bold red]Invalid selections. Merge cancelled.[/bold red]")
+                    continue
+
+            if not merge_list:
+                console.print("[bold red]No valid files selected. Merge cancelled.[/bold red]")
+                continue
+
+            base_name = Prompt.ask("Enter base name for merged dataset", default="merged_metadata")
+            try:
+                merge_use_case.execute(merge_list, output_dir, base_name)
+                console.print(f"[bold green]Merged dataset created: {output_dir}/{base_name}.csv and .parquet[/bold green]")
+            except Exception as e:
+                logger.error(f"Failed to merge datasets: {e}")
+
+        elif choice == "3":
+            # Configuration settings menu
+            while True:
+                console.print()
+                table = Table(title="Current Settings", show_header=True, header_style="bold green")
+                table.add_column("Property", style="bold cyan")
+                table.add_column("Value")
+                table.add_row("Excel File Name", config.dataset.excel_file_name)
+                table.add_row("Excel Target Sheet", config.dataset.excel_target_sheet)
+                table.add_row("Sludge Image Prefix", config.dataset.images.sludge_file_name_mapping)
+                table.add_row("LBA Image Prefix", config.dataset.images.lba_file_name_mapping)
+                table.add_row("Mapped Columns Count", str(len(config.dataset.rename_mapping)))
+                console.print(table)
+
+                console.print(
+                    "[bold yellow]Config Menu:[/bold yellow]\n"
+                    "  1. Edit Excel file path\n"
+                    "  2. Edit Target Sheet name\n"
+                    "  3. Edit Image Prefixes\n"
+                    "  4. Edit Rename Mappings (Columns)\n"
+                    "  5. Return to Main Menu"
+                )
+                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5"])
+
+                if sub_choice == "1":
+                    path = Prompt.ask("Enter Excel file path", default=config.dataset.excel_file_name)
+                    config.dataset.excel_file_name = path
+                    toml_processor.save(config, config_path)
+                    logger.info(f"Updated Excel file path to {path}")
+
+                elif sub_choice == "2":
+                    sheet = Prompt.ask("Enter Excel target sheet", default=config.dataset.excel_target_sheet)
+                    config.dataset.excel_target_sheet = sheet
+                    toml_processor.save(config, config_path)
+                    logger.info(f"Updated Excel target sheet to {sheet}")
+
+                elif sub_choice == "3":
+                    sludge = Prompt.ask("Enter sludge image prefix", default=config.dataset.images.sludge_file_name_mapping)
+                    lba = Prompt.ask("Enter LBA image prefix", default=config.dataset.images.lba_file_name_mapping)
+                    config.dataset.images.sludge_file_name_mapping = sludge
+                    config.dataset.images.lba_file_name_mapping = lba
+                    toml_processor.save(config, config_path)
+                    logger.info(f"Updated image prefixes: Sludge='{sludge}', LBA='{lba}'")
+
+                elif sub_choice == "4":
+                    while True:
+                        console.print()
+                        map_table = Table(title="Mapped Column renames", show_header=True, header_style="bold magenta")
+                        map_table.add_column("Original Excel Column", style="green")
+                        map_table.add_column("Mapped English Name", style="cyan")
+                        for k, v in config.dataset.rename_mapping.items():
+                            map_table.add_row(k, v)
+                        console.print(map_table)
+
+                        console.print(
+                            "Rename Mappings:\n"
+                            "  1. Add Column mapping\n"
+                            "  2. Delete Column mapping\n"
+                            "  3. Reset to default 25 columns\n"
+                            "  4. Back"
+                        )
+                        map_choice = Prompt.ask("Choose option", choices=["1", "2", "3", "4"])
+
+                        if map_choice == "1":
+                            orig = Prompt.ask("Enter original Russian Excel header name")
+                            eng = Prompt.ask("Enter target English column name")
+                            config.dataset.rename_mapping[orig] = eng
+                            toml_processor.save(config, config_path)
+                            logger.info(f"Added mapping: '{orig}' -> '{eng}'")
+
+                        elif map_choice == "2":
+                            orig = Prompt.ask("Enter original header to delete mapping for")
+                            if orig in config.dataset.rename_mapping:
+                                del config.dataset.rename_mapping[orig]
+                                toml_processor.save(config, config_path)
+                                logger.info(f"Deleted mapping for '{orig}'")
+                            else:
+                                console.print("[red]Mapping not found.[/red]")
+
+                        elif map_choice == "3":
+                            reset = Confirm.ask("Are you sure you want to reset all rename mappings to defaults?")
+                            if reset:
+                                config.dataset.rename_mapping = dict(DEFAULT_RENAME_MAPPING)
+                                toml_processor.save(config, config_path)
+                                logger.info("Reset rename mappings to defaults")
+
+                        elif map_choice == "4":
+                            break
+
+                elif sub_choice == "5":
+                    break
+
+        elif choice == "4":
+            # Save to artifacts
+            try:
+                zip_path = pack_use_case.execute(output_dir, artifacts_dir)
+                console.print(f"[bold green]ZIP Archive created successfully at: {zip_path}[/bold green]")
+            except Exception as e:
+                logger.error(f"Failed to pack artifacts: {e}")
+
+        elif choice == "5":
+            logger.info("Closing application")
+            console.print("[cyan]Application closed. Goodbye![/cyan]")
+            sys.exit(0)
+
+
+@app.command(help="Generate dataset from configured input Excel file.")
+def generate(
+    config_path: str = typer.Option("config.toml", "--config", "-c", help="Path to config TOML file"),
+    excel_path: Optional[str] = typer.Option(None, "--excel-path", "-e", help="Override config Excel input file path"),
+    sheet_name: Optional[str] = typer.Option(None, "--sheet-name", "-s", help="Override config Excel target sheet name"),
+    clear_output_before_execution: bool = typer.Option(
+        False, "--clear-output-before-execution", help="Clear output directory if not empty"
+    )
+):
+    """Generate command line subcommand (non-interactive)."""
+    logger = RichLogger(console)
+    logger.info("Running command: generate")
+
+    toml_processor, generate_use_case, _, _ = get_services(logger)
+
+    config = toml_processor.load(config_path)
+    ensure_default_mapping(config, toml_processor, config_path)
+
+    # CLI Overrides
+    target_excel = excel_path if excel_path is not None else config.dataset.excel_file_name
+    target_sheet = sheet_name if sheet_name is not None else config.dataset.excel_target_sheet
+
+    if not target_excel:
+        logger.error("No input Excel file specified in config or parameters")
+        raise typer.BadParameter("Missing input Excel file.")
+
+    if not os.path.exists(target_excel):
+        logger.error(f"Excel file not found at: {target_excel}")
+        raise FileNotFoundError(f"Excel file not found at: {target_excel}")
+
+    output_dir = "output"
+    if not check_directory_empty(output_dir):
+        if clear_output_before_execution:
+            clear_directory(output_dir)
+            logger.info("Cleared output directory before generation")
+        else:
+            logger.error("Output directory is not empty and --clear-output-before-execution was not provided")
+            raise ValueError(
+                "Output directory contains files. Either empty it manually or pass the "
+                "--clear-output-before-execution option."
+            )
+
+    try:
+        ignored = generate_use_case.execute(
+            excel_path=target_excel,
+            sheet_name=target_sheet,
+            config=config,
+            output_dir=output_dir
+        )
+
+        # Output ignored columns to terminal
+        if ignored:
+            console.print("\n[bold yellow]Ignored Columns Summary:[/bold yellow]")
+            for col in ignored:
+                console.print(f"  - {col}")
+        else:
+            console.print("\n[bold green]All columns from Excel mapped and processed successfully.[/bold green]")
+
+    except Exception as e:
+        logger.error(f"Generation failed: {e}")
+        sys.exit(1)
+
+
+@app.command(help="Merge separate datasets into a single master metadata file.")
+def merge(
+    inputs: str = typer.Option(..., "--inputs", "-i", help="Comma-separated file paths to merge"),
+    output_dir: str = typer.Option("output", "--output-dir", "-d", help="Directory to save merged files"),
+    base_name: str = typer.Option("merged_metadata", "--base-name", "-n", help="Base name of output files")
+):
+    """Merge command line subcommand (non-interactive)."""
+    logger = RichLogger(console)
+    logger.info("Running command: merge")
+
+    _, _, merge_use_case, _ = get_services(logger)
+
+    file_paths = [path.strip() for path in inputs.split(",") if path.strip()]
+    if not file_paths:
+        logger.error("No valid inputs specified for merge")
+        raise typer.BadParameter("Provide at least one input file path.")
+
+    try:
+        merge_use_case.execute(file_paths, output_dir, base_name)
+    except Exception as e:
+        logger.error(f"Merge failed: {e}")
+        sys.exit(1)
+
+
+@app.command(help="Package all generated files into a ZIP archive inside artifacts/.")
+def pack(
+    output_dir: str = typer.Option("output", "--output-dir", help="Source folder to package"),
+    artifacts_dir: str = typer.Option("artifacts", "--artifacts-dir", help="Destination folder for archive")
+):
+    """Pack command line subcommand (non-interactive)."""
+    logger = RichLogger(console)
+    logger.info("Running command: pack")
+
+    _, _, _, pack_use_case = get_services(logger)
+
+    try:
+        zip_path = pack_use_case.execute(output_dir, artifacts_dir)
+        console.print(f"[bold green]ZIP archive packaged at: {zip_path}[/bold green]")
+    except Exception as e:
+        logger.error(f"Packing failed: {e}")
+        sys.exit(1)
