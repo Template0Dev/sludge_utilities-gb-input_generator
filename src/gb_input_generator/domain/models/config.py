@@ -72,6 +72,8 @@ class DatasetConfig:
     excel_target_sheet: str = "Лист1"
     replace_nan: bool = True
     values_to_replace: List[str] = field(default_factory=lambda: ["-", ""])
+    compression_algorithm: str = "ZSTD"
+    compression_level: int = 3
     rename_mapping: Dict[str, str] = field(default_factory=dict)
     images: ImagesConfig = field(default_factory=ImagesConfig)
     augmentation: AugmentationConfig = field(default_factory=AugmentationConfig)
@@ -85,6 +87,8 @@ class DatasetConfig:
             excel_target_sheet=data.get("excel_target_sheet", "Лист1"),
             replace_nan=data.get("replace_nan", True),
             values_to_replace=list(data.get("values_to_replace", ["-", ""])),
+            compression_algorithm=data.get("compression_algorithm", "ZSTD"),
+            compression_level=int(data.get("compression_level", 3)),
             rename_mapping=dict(data.get("rename_mapping", {})),
             images=ImagesConfig.from_dict(images_data),
             augmentation=AugmentationConfig.from_dict(aug_data)
@@ -96,6 +100,8 @@ class DatasetConfig:
             "excel_target_sheet": self.excel_target_sheet,
             "replace_nan": self.replace_nan,
             "values_to_replace": self.values_to_replace,
+            "compression_algorithm": self.compression_algorithm,
+            "compression_level": self.compression_level,
             "rename_mapping": self.rename_mapping,
             "images": self.images.to_dict(),
             "augmentation": self.augmentation.to_dict()

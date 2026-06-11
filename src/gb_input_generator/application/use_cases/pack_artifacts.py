@@ -5,7 +5,7 @@ Application layer.
 
 from datetime import datetime
 import os
-from typing import Any
+from typing import Any, Optional
 from gb_input_generator.application.interfaces.archive_service import ArchiveService
 
 
@@ -16,7 +16,13 @@ class PackArtifactsUseCase:
         self.archive_service = archive_service
         self.logger = logger
 
-    def execute(self, output_dir: str, artifacts_dir: str) -> str:
+    def execute(
+        self,
+        output_dir: str,
+        artifacts_dir: str,
+        compression_algorithm: str = "ZSTD",
+        compression_level: Optional[int] = None
+    ) -> str:
         """Compress output_dir into artifacts/dataset_artifact_YYYYMMDD_HHMMSS.zip."""
         self.logger.info("Packing output files into a ZIP archive inside artifacts")
 
@@ -37,6 +43,11 @@ class PackArtifactsUseCase:
         zip_filename = f"dataset_artifact{suffix}_{timestamp}.zip"
         zip_path = os.path.join(artifacts_dir, zip_filename)
 
-        self.archive_service.create_zip(output_dir, zip_path)
+        self.archive_service.create_zip(
+            source_dir=output_dir,
+            target_zip_path=zip_path,
+            compression_algorithm=compression_algorithm,
+            compression_level=compression_level
+        )
         self.logger.info(f"Successfully packaged output files into {zip_path}")
         return zip_path

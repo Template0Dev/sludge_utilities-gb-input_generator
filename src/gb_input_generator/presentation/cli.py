@@ -327,6 +327,8 @@ def init_session(config_path: str = "config.toml"):
                 table.add_row("Augmentation: Rotate / Crop", f"Rotate={config.dataset.augmentation.enable_rotate} / Crop={config.dataset.augmentation.enable_crop}")
                 table.add_row("Replace NaN", str(config.dataset.replace_nan))
                 table.add_row("Values to Replace", str(config.dataset.values_to_replace))
+                table.add_row("Compression Algorithm", config.dataset.compression_algorithm)
+                table.add_row("Compression Level", str(config.dataset.compression_level))
                 table.add_row("Mapped Columns Count", str(len(config.dataset.rename_mapping)))
                 console.print(table)
 
@@ -339,9 +341,10 @@ def init_session(config_path: str = "config.toml"):
                     "  5. Edit Augmentation Settings\n"
                     "  6. Edit Image Folder Names\n"
                     "  7. Toggle Replace NaN setting\n"
-                    "  8. Return to Main Menu"
+                    "  8. Edit Compression Settings\n"
+                    "  9. Return to Main Menu"
                 )
-                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7", "8"])
+                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7", "8", "9"])
 
                 if sub_choice == "1":
                     path = Prompt.ask("Enter Excel file path", default=config.dataset.excel_file_name)
@@ -486,14 +489,61 @@ def init_session(config_path: str = "config.toml"):
                     logger.info(f"Replace NaN status set to {config.dataset.replace_nan}")
 
                 elif sub_choice == "8":
+                    algo = Prompt.ask(
+                        "Enter compression algorithm (DEFLATE / LZMA / ZSTD)",
+                        choices=["DEFLATE", "LZMA", "ZSTD"],
+                        default=config.dataset.compression_algorithm.upper()
+                    ).upper()
+                    config.dataset.compression_algorithm = algo
+                    
+                    if algo in ("DEFLATE", "ZSTD"):
+                        default_level = 3 if algo == "ZSTD" else 6
+                        level = int(Prompt.ask(
+                            f"Enter compression level ({'1-22' if algo == 'ZSTD' else '0-9'})",
+                            default=str(config.dataset.compression_level if config.dataset.compression_algorithm == algo else default_level)
+                        ))
+                        # validate and clamp
+                        if algo == "ZSTD":
+                            level = max(1, min(22, level))
+                        else:
+                            level = max(0, min(9, level))
+                        config.dataset.compression_level = level
+                        logger.info(f"Updated compression settings: Algorithm='{algo}', Level={level}")
+                    else:
+                        # LZMA
+                        logger.info(f"Updated compression settings: Algorithm='{algo}'")
+                    
+                    toml_processor.save(config, config_path)
+
+                elif sub_choice == "9":
                     break
 
         elif choice == "4":
             # Save to artifacts
             subfolder_run = Prompt.ask("Enter subfolder to pack artifacts from (leave empty for root)", default="")
             target_output_dir = os.path.join("output", subfolder_run) if subfolder_run else "output"
+            
+            algo = Prompt.ask(
+                "Choose compression algorithm (DEFLATE / LZMA / ZSTD)",
+                choices=["DEFLATE", "LZMA", "ZSTD"],
+                default=config.dataset.compression_algorithm.upper()
+            ).upper()
+            
+            level = None
+            if algo in ("DEFLATE", "ZSTD"):
+                default_level = 3 if algo == "ZSTD" else 6
+                level = int(Prompt.ask(
+                    f"Choose compression level ({'1-22' if algo == 'ZSTD' else '0-9'})",
+                    default=str(config.dataset.compression_level if config.dataset.compression_algorithm == algo else default_level)
+                ))
+            
             try:
-                zip_path = pack_use_case.execute(target_output_dir, artifacts_dir)
+                zip_path = pack_use_case.execute(
+                    output_dir=target_output_dir,
+                    artifacts_dir=artifacts_dir,
+                    compression_algorithm=algo,
+                    compression_level=level
+                )
                 console.print(f"[bold green]ZIP Archive created successfully at: {zip_path}[/bold green]")
             except Exception as e:
                 logger.error(f"Failed to pack artifacts: {e}")
@@ -645,18 +695,35 @@ def merge(
 def pack(
     output_dir: Optional[str] = typer.Option(None, "--output-dir", help="Source folder to package"),
     artifacts_dir: str = typer.Option("artifacts", "--artifacts-dir", help="Destination folder for archive"),
-    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder to package")
+    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder to package"),
+    compression_algorithm: Optional[str] = typer.Option(
+        None, "--compression-algorithm", "--compression", help="Compression algorithm to use (DEFLATE, LZMA, ZSTD)"
+    ),
+    compression_level: Optional[int] = typer.Option(
+        None, "--compression-level", help="Compression level (0-9 for DEFLATE, 1-22 for ZSTD)"
+    )
 ):
     """Pack command line subcommand (non-interactive)."""
     logger = RichLogger(console)
     logger.info("Running command: pack")
 
-    _, _, _, pack_use_case = get_services(logger)
+    # Load config to get default settings
+    config_path = "config.toml"
+    toml_processor, _, _, pack_use_case = get_services(logger)
+    config = toml_processor.load(config_path)
 
     target_output_dir = output_dir if output_dir is not None else (os.path.join("output", subfolder) if subfolder else "output")
 
+    algo = compression_algorithm if compression_algorithm is not None else config.dataset.compression_algorithm
+    level = compression_level if compression_level is not None else config.dataset.compression_level
+
     try:
-        zip_path = pack_use_case.execute(target_output_dir, artifacts_dir)
+        zip_path = pack_use_case.execute(
+            output_dir=target_output_dir,
+            artifacts_dir=artifacts_dir,
+            compression_algorithm=algo,
+            compression_level=level
+        )
         console.print(f"[bold green]ZIP archive packaged at: {zip_path}[/bold green]")
     except Exception as e:
         logger.error(f"Packing failed: {e}")
