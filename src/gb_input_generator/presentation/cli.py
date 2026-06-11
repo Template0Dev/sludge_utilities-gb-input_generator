@@ -296,8 +296,10 @@ def init_session(config_path: str = "config.toml"):
             target_output_dir = os.path.join(output_dir, save_subfolder) if save_subfolder else output_dir
 
             base_name = Prompt.ask("Enter base name for merged dataset", default="merged_metadata")
+            drop_dups = Confirm.ask("Drop duplicate records?", default=True)
+            copy_imgs = Confirm.ask("Copy referenced images to merged folder?", default=True)
             try:
-                merge_use_case.execute(merge_list, target_output_dir, base_name)
+                merge_use_case.execute(merge_list, target_output_dir, base_name, drop_duplicates=drop_dups, copy_images=copy_imgs)
                 console.print(f"[bold green]Merged dataset created: {target_output_dir}/{base_name}.csv and .parquet[/bold green]")
             except Exception as e:
                 logger.error(f"Failed to merge datasets: {e}")
@@ -584,7 +586,9 @@ def merge(
     inputs: Optional[str] = typer.Option(None, "--inputs", "-i", help="Comma-separated file paths to merge"),
     include_subfolder: Optional[List[str]] = typer.Option(None, "--include-subfolder", help="Subfolder(s) to merge (can be specified multiple times)"),
     output_dir: Optional[str] = typer.Option(None, "--output-dir", "-d", help="Directory to save merged files"),
-    base_name: str = typer.Option("merged_metadata", "--base-name", "-n", help="Base name of output files")
+    base_name: str = typer.Option("merged_metadata", "--base-name", "-n", help="Base name of output files"),
+    drop_duplicates: bool = typer.Option(True, "--drop-duplicates/--no-drop-duplicates", help="Drop duplicate records based on well_id, interval_start, and interval_end"),
+    copy_images: bool = typer.Option(True, "--copy-images/--no-copy-images", help="Copy referenced images to the merged folder")
 ):
     """Merge command line subcommand (non-interactive)."""
     logger = RichLogger(console)
@@ -618,7 +622,7 @@ def merge(
         raise typer.BadParameter("No valid files found to merge.")
 
     try:
-        merge_use_case.execute(file_paths, target_output_dir, base_name)
+        merge_use_case.execute(file_paths, target_output_dir, base_name, drop_duplicates=drop_duplicates, copy_images=copy_images)
     except Exception as e:
         logger.error(f"Merge failed: {e}")
         sys.exit(1)

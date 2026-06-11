@@ -23,6 +23,12 @@ class JoblibDatasetProcessor(DatasetExporter):
             df.to_parquet(target_path, engine="pyarrow")
             return
 
+        # Clean up object columns to be homogeneous strings/None for pyarrow
+        df = df.copy()
+        for col in df.columns:
+            if df[col].dtype == object:
+                df[col] = df[col].apply(lambda x: str(x) if pd.notnull(x) else None)
+
         # Determine number of chunks (limit to 4 or size of DataFrame)
         num_chunks = min(4, len(df))
         if num_chunks <= 1:

@@ -14,16 +14,18 @@ class ExportDatasetUseCase:
     def __init__(self, factory: DatasetExporterFactory):
         self.factory = factory
 
-    def execute(self, df: pd.DataFrame, output_dir: str, base_name: str = "metadata") -> None:
-        """Export pandas DataFrame as both CSV and Parquet files into output_dir."""
+    def execute(self, df: pd.DataFrame, output_dir: str, base_name: str = "metadata", formats: list[str] = ["csv", "parquet"]) -> None:
+        """Export pandas DataFrame as specified formats (CSV and/or Parquet) into output_dir."""
         os.makedirs(output_dir, exist_ok=True)
 
         # Export CSV
-        csv_path = os.path.join(output_dir, f"{base_name}.csv")
-        csv_exporter = self.factory.get_exporter("csv")
-        csv_exporter.export(df, csv_path)
+        if "csv" in formats:
+            csv_path = os.path.join(output_dir, f"{base_name}.csv")
+            csv_exporter = self.factory.get_exporter("csv")
+            csv_exporter.export(df, csv_path)
 
         # Export Parquet
-        parquet_path = os.path.join(output_dir, f"{base_name}.parquet")
-        parquet_exporter = self.factory.get_exporter("parquet")
-        parquet_exporter.export(df, parquet_path)
+        if "parquet" in formats:
+            parquet_path = os.path.join(output_dir, f"{base_name}.parquet")
+            parquet_exporter = self.factory.get_exporter("parquet")
+            parquet_exporter.export(df, parquet_path)
