@@ -199,13 +199,16 @@ def init_session(config_path: str = "config.toml"):
                     else:
                         aug_cfg.enabled = False
 
+                    rep_nan = Confirm.ask("Replace empty/not-available (e.g. '-') values with NaN?", default=config.dataset.replace_nan)
+
                     # Run generation
                     ignored = generate_use_case.execute(
                         excel_path=excel_path,
                         sheet_name=config.dataset.excel_target_sheet,
                         config=config,
                         output_dir="output",
-                        subfolder=subfolder_run
+                        subfolder=subfolder_run,
+                        replace_nan=rep_nan
                     )
 
                     # Restore configuration defaults
@@ -322,6 +325,8 @@ def init_session(config_path: str = "config.toml"):
                 table.add_row("Augmentation Enabled", str(config.dataset.augmentation.enabled))
                 table.add_row("Augmentation Ratio (per real)", str(config.dataset.augmentation.ratio))
                 table.add_row("Augmentation: Rotate / Crop", f"Rotate={config.dataset.augmentation.enable_rotate} / Crop={config.dataset.augmentation.enable_crop}")
+                table.add_row("Replace NaN", str(config.dataset.replace_nan))
+                table.add_row("Values to Replace", str(config.dataset.values_to_replace))
                 table.add_row("Mapped Columns Count", str(len(config.dataset.rename_mapping)))
                 console.print(table)
 
@@ -333,9 +338,10 @@ def init_session(config_path: str = "config.toml"):
                     "  4. Edit Rename Mappings (Columns)\n"
                     "  5. Edit Augmentation Settings\n"
                     "  6. Edit Image Folder Names\n"
-                    "  7. Return to Main Menu"
+                    "  7. Toggle Replace NaN setting\n"
+                    "  8. Return to Main Menu"
                 )
-                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7"])
+                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7", "8"])
 
                 if sub_choice == "1":
                     path = Prompt.ask("Enter Excel file path", default=config.dataset.excel_file_name)
@@ -475,6 +481,11 @@ def init_session(config_path: str = "config.toml"):
                             break
 
                 elif sub_choice == "7":
+                    config.dataset.replace_nan = not config.dataset.replace_nan
+                    toml_processor.save(config, config_path)
+                    logger.info(f"Replace NaN status set to {config.dataset.replace_nan}")
+
+                elif sub_choice == "8":
                     break
 
         elif choice == "4":
@@ -505,7 +516,8 @@ def generate(
     augment_ratio: Optional[int] = typer.Option(None, "--augment-ratio", help="Override augmentation ratio"),
     enable_rotate: Optional[bool] = typer.Option(None, "--enable-rotate/--disable-rotate", help="Toggle rotation augmentation"),
     enable_crop: Optional[bool] = typer.Option(None, "--enable-crop/--disable-crop", help="Toggle crop augmentation"),
-    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder name for input/output data")
+    subfolder: Optional[str] = typer.Option(None, "--subfolder", "-f", help="Subfolder name for input/output data"),
+    replace_nan: Optional[bool] = typer.Option(None, "--replace-nan/--no-replace-nan", help="Replace empty/not-available (e.g. '-') values with NaN")
 ):
     """Generate command line subcommand (non-interactive)."""
     logger = RichLogger(console)
@@ -565,7 +577,8 @@ def generate(
             sheet_name=target_sheet,
             config=config,
             output_dir="output",
-            subfolder=subfolder_name
+            subfolder=subfolder_name,
+            replace_nan=replace_nan
         )
 
         # Output ignored columns to terminal

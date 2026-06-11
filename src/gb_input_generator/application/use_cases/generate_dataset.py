@@ -4,7 +4,8 @@ Application layer.
 """
 
 import os
-from typing import Any, List
+from typing import Any, List, Optional
+import numpy as np
 import pandas as pd
 from cuid2 import cuid_wrapper
 
@@ -31,7 +32,15 @@ class GenerateDatasetUseCase:
         self.logger = logger
         self.cuid_generator = cuid_wrapper()
 
-    def execute(self, excel_path: str, sheet_name: str, config: Config, output_dir: str, subfolder: str = "") -> List[str]:
+    def execute(
+        self,
+        excel_path: str,
+        sheet_name: str,
+        config: Config,
+        output_dir: str,
+        subfolder: str = "",
+        replace_nan: Optional[bool] = None
+    ) -> List[str]:
         """
         Execute dataset generation with image copying, renaming, and augmentation.
         Returns a list of ignored column names.
@@ -71,6 +80,13 @@ class GenerateDatasetUseCase:
                 self.logger.warning(f"Header '{col}' found in file but not in config rename_mapping. Ignored.")
 
         df = df[columns_to_keep].rename(columns=rename_dict)
+
+        # Replace empty/not-available values with NaN if enabled
+        should_replace_nan = replace_nan if replace_nan is not None else config.dataset.replace_nan
+        if should_replace_nan:
+            target_vals = config.dataset.values_to_replace
+            for col in df.columns:
+                df[col] = df[col].apply(lambda x: np.nan if (str(x).strip() in target_vals or x in target_vals) else x)
 
         # 4. Verify intervals and well_id are mapped
         required_cols = {"interval_start", "interval_end", "well_id"}
@@ -187,8 +203,9 @@ class GenerateDatasetUseCase:
                     aug_row["is_augmented"] = True
 
                     # Augment Sludge Image
-                    if orig_sludge and os.path.exists(orig_sludge):
-                        ext = os.path.splitext(orig_sludge)[1].lstrip('.')
+                    real_orig_sludge = os.path.join(output_base, orig_sludge).replace("\\", "/") if orig_sludge else ""
+                    if real_orig_sludge and os.path.exists(real_orig_sludge):
+                        ext = os.path.splitext(real_orig_sludge)[1].lstrip('.')
                         if not ext:
                             ext = "png"
                         cuid = self.cuid_generator()
@@ -197,21 +214,22 @@ class GenerateDatasetUseCase:
                         
                         try:
                             self.image_storage.create_augmented_image(
-                                src_path=orig_sludge,
+                                src_path=real_orig_sludge,
                                 dst_path=dst_path,
                                 enable_rotate=aug_cfg.enable_rotate,
                                 enable_crop=aug_cfg.enable_crop
                             )
                             aug_row["sludge_image_path"] = os.path.join(config.dataset.images.images_sludge_augmented_folder, filename).replace("\\", "/")
                         except Exception as e:
-                            self.logger.error(f"Failed to augment sludge image {orig_sludge}: {e}")
+                            self.logger.error(f"Failed to augment sludge image {real_orig_sludge}: {e}")
                             aug_row["sludge_image_path"] = ""
                     else:
                         aug_row["sludge_image_path"] = ""
 
                     # Augment LBA Image
-                    if orig_lba and os.path.exists(orig_lba):
-                        ext = os.path.splitext(orig_lba)[1].lstrip('.')
+                    real_orig_lba = os.path.join(output_base, orig_lba).replace("\\", "/") if orig_lba else ""
+                    if real_orig_lba and os.path.exists(real_orig_lba):
+                        ext = os.path.splitext(real_orig_lba)[1].lstrip('.')
                         if not ext:
                             ext = "png"
                         cuid = self.cuid_generator()
@@ -220,14 +238,14 @@ class GenerateDatasetUseCase:
                         
                         try:
                             self.image_storage.create_augmented_image(
-                                src_path=orig_lba,
+                                src_path=real_orig_lba,
                                 dst_path=dst_path,
                                 enable_rotate=aug_cfg.enable_rotate,
                                 enable_crop=aug_cfg.enable_crop
                             )
                             aug_row["lba_image_path"] = os.path.join(config.dataset.images.images_lba_augmented_folder, filename).replace("\\", "/")
                         except Exception as e:
-                            self.logger.error(f"Failed to augment LBA image {orig_lba}: {e}")
+                            self.logger.error(f"Failed to augment LBA image {real_orig_lba}: {e}")
                             aug_row["lba_image_path"] = ""
                     else:
                         aug_row["lba_image_path"] = ""

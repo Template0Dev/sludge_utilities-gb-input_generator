@@ -1,6 +1,8 @@
 [dataset]
 excel_file_name = "src.xlsx"
 excel_target_sheet = "Табл. 2 – Описание шлама"
+replace_nan = true
+values_to_replace = ["-", "", " "]
 
 [dataset.rename_mapping]
 "ID скважины" = "well_id"
