@@ -23,7 +23,6 @@ excel_target_sheet = "Табл. 2 – Описание шлама"
 "Доломит по карбонатометрии" = "dolomite_carbonatometry"
 "Н.О. по карбонатометрии" = "insoluble_carbonatometry"
 "Сумма УВ" = "total_hc"
-"Оценка насыщения" = "saturation_estimate"
 
 [dataset.images]
 sludge_file_name_mapping = "Шлам"
