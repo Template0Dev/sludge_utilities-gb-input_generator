@@ -48,6 +48,7 @@ class MergeDatasetsUseCase:
                 try:
                     df = pd.read_csv(path)
                     df.columns = [c.strip() for c in df.columns]
+                    df = self._resolve_paths_on_load(df, path)
                     csv_dfs.append(df)
                 except Exception as e:
                     self.logger.error(f"Error reading CSV {path} for merge: {e}")
@@ -96,6 +97,7 @@ class MergeDatasetsUseCase:
                 try:
                     df = pd.read_parquet(path)
                     df.columns = [c.strip() for c in df.columns]
+                    df = self._resolve_paths_on_load(df, path)
                     parquet_dfs.append(df)
                 except Exception as e:
                     self.logger.error(f"Error reading Parquet {path} for merge: {e}")
@@ -137,6 +139,55 @@ class MergeDatasetsUseCase:
                 self.export_use_case.execute(merged_parquet_df, output_dir, base_name, formats=["parquet"])
                 self.logger.info(f"Merged Parquet dataset saved to {output_dir} as {base_name}.parquet")
 
+    def _resolve_paths_on_load(self, df: pd.DataFrame, metadata_path: str) -> pd.DataFrame:
+        """Resolve all image paths to project-root relative paths based on the metadata file directory."""
+        image_cols = [c for c in df.columns if c.strip() in ("sludge_image_path", "lba_image_path")]
+        base_dir = os.path.dirname(metadata_path)
+        
+        # Standard folder names, in order of specificity
+        standard_folders = [
+            "images-sludge-augmented",
+            "images-lba-augmented",
+            "images-sludge",
+            "images-lba"
+        ]
+        
+        for col in image_cols:
+            new_paths = []
+            for val in df[col]:
+                if pd.isna(val) or not isinstance(val, str) or val.strip() in ("", "-"):
+                    new_paths.append(val)
+                    continue
+                
+                p = val.strip()
+                # 1. Try as-is
+                if os.path.exists(p):
+                    new_paths.append(p)
+                    continue
+                
+                # 2. Try slicing from standard image folder name to tolerate renamed dataset folders
+                sliced_path = None
+                for folder in standard_folders:
+                    if folder in p:
+                        idx = p.find(folder)
+                        sliced_path = p[idx:]
+                        break
+                
+                if sliced_path:
+                    rel = os.path.join(base_dir, sliced_path).replace("\\", "/")
+                    if os.path.exists(rel):
+                        new_paths.append(rel)
+                        continue
+                
+                # 3. Fallback to direct relative join
+                rel_direct = os.path.join(base_dir, p).replace("\\", "/")
+                if os.path.exists(rel_direct):
+                    new_paths.append(rel_direct)
+                else:
+                    new_paths.append(p)
+            df[col] = new_paths
+        return df
+
     def _copy_dataset_images(self, df: pd.DataFrame, output_dir: str) -> pd.DataFrame:
         """Copy referenced images from their original locations to the target output_dir."""
         # Find sludge and LBA image path columns dynamically
@@ -165,7 +216,9 @@ class MergeDatasetsUseCase:
                 
                 try:
                     shutil.copy2(src_path, dst_path)
-                    new_paths.append(dst_path.replace("\\", "/"))
+                    # Save path relative to output_dir
+                    rel_path = os.path.join(folder_name, filename).replace("\\", "/")
+                    new_paths.append(rel_path)
                 except Exception as e:
                     self.logger.error(f"Failed to copy image {src_path} to {dst_path}: {e}")
                     new_paths.append(val)

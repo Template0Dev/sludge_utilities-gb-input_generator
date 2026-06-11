@@ -140,7 +140,7 @@ class GenerateDatasetUseCase:
                 
                 try:
                     self.image_storage.copy_image(orig_sludge_path, dst_path)
-                    new_sludge_path = dst_path
+                    new_sludge_path = os.path.join(config.dataset.images.images_sludge_folder, filename).replace("\\", "/")
                 except Exception as e:
                     self.logger.error(f"Failed to copy sludge image {orig_sludge_path}: {e}")
 
@@ -156,7 +156,7 @@ class GenerateDatasetUseCase:
                 
                 try:
                     self.image_storage.copy_image(orig_lba_path, dst_path)
-                    new_lba_path = dst_path
+                    new_lba_path = os.path.join(config.dataset.images.images_lba_folder, filename).replace("\\", "/")
                 except Exception as e:
                     self.logger.error(f"Failed to copy LBA image {orig_lba_path}: {e}")
 
@@ -202,7 +202,7 @@ class GenerateDatasetUseCase:
                                 enable_rotate=aug_cfg.enable_rotate,
                                 enable_crop=aug_cfg.enable_crop
                             )
-                            aug_row["sludge_image_path"] = dst_path
+                            aug_row["sludge_image_path"] = os.path.join(config.dataset.images.images_sludge_augmented_folder, filename).replace("\\", "/")
                         except Exception as e:
                             self.logger.error(f"Failed to augment sludge image {orig_sludge}: {e}")
                             aug_row["sludge_image_path"] = ""
@@ -225,7 +225,7 @@ class GenerateDatasetUseCase:
                                 enable_rotate=aug_cfg.enable_rotate,
                                 enable_crop=aug_cfg.enable_crop
                             )
-                            aug_row["lba_image_path"] = dst_path
+                            aug_row["lba_image_path"] = os.path.join(config.dataset.images.images_lba_augmented_folder, filename).replace("\\", "/")
                         except Exception as e:
                             self.logger.error(f"Failed to augment LBA image {orig_lba}: {e}")
                             aug_row["lba_image_path"] = ""
