@@ -3,7 +3,7 @@ excel_file_name = "src.xlsx"
 excel_target_sheet = "Табл. 2 – Описание шлама"
 replace_nan = true
 values_to_replace = ["-", "", " "]
-compression_algorithm = "ZSTD"
+compression_algorithm = "DEFLATE"
 compression_level = 3
 
 [dataset.rename_mapping]
