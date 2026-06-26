@@ -2,7 +2,7 @@
 Main application entry point.
 """
 
-from gb_input_generator.presentation import cli
+from ml_input_generator.presentation import cli
 
 
 def main() -> None:

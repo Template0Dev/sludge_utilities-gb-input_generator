@@ -4,8 +4,8 @@ Infrastructure layer.
 """
 
 import pandas as pd
-from gb_input_generator.application.interfaces.dataset_reader import DatasetReader
-from gb_input_generator.domain.models.config import Config
+from ml_input_generator.application.interfaces.dataset_reader import DatasetReader
+from ml_input_generator.domain.models.config import Config
 
 
 class ExcelDatasetReader(DatasetReader):

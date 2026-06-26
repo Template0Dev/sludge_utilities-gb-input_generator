@@ -7,7 +7,7 @@ import os
 import shutil
 from typing import Any, List
 import pandas as pd
-from gb_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
+from ml_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
 
 
 class MergeDatasetsUseCase:

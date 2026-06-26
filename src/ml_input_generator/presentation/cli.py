@@ -13,24 +13,24 @@ from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
-from gb_input_generator.domain.models.config import Config, DatasetConfig, ImagesConfig, AugmentationConfig
-from gb_input_generator.domain.services.input_folder import DEFAULT_INPUT_FOLDER, resolve_input_folder
-from gb_input_generator.presentation.rich_logger import RichLogger
-from gb_input_generator.application.interfaces.dataset_exporter_factory import DatasetExporterFactory
-from gb_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
-from gb_input_generator.application.use_cases.generate_dataset import GenerateDatasetUseCase
-from gb_input_generator.application.use_cases.merge_datasets import MergeDatasetsUseCase
-from gb_input_generator.application.use_cases.pack_artifacts import PackArtifactsUseCase
-from gb_input_generator.infrastructure.storage.toml_config_processor import TOMLConfigProcessor
-from gb_input_generator.infrastructure.storage.excel_dataset_reader import ExcelDatasetReader
-from gb_input_generator.infrastructure.storage.joblib_dataset_processor import JoblibDatasetProcessor
-from gb_input_generator.infrastructure.storage.csv_dataset_exporter import CsvDatasetExporter
-from gb_input_generator.infrastructure.storage.local_image_storage import LocalImageStorage
-from gb_input_generator.infrastructure.storage.zip_archive_service import ZipArchiveService
+from ml_input_generator.domain.models.config import Config, DatasetConfig, ImagesConfig, AugmentationConfig
+from ml_input_generator.domain.services.input_folder import DEFAULT_INPUT_FOLDER, resolve_input_folder
+from ml_input_generator.presentation.rich_logger import RichLogger
+from ml_input_generator.application.interfaces.dataset_exporter_factory import DatasetExporterFactory
+from ml_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
+from ml_input_generator.application.use_cases.generate_dataset import GenerateDatasetUseCase
+from ml_input_generator.application.use_cases.merge_datasets import MergeDatasetsUseCase
+from ml_input_generator.application.use_cases.pack_artifacts import PackArtifactsUseCase
+from ml_input_generator.infrastructure.storage.toml_config_processor import TOMLConfigProcessor
+from ml_input_generator.infrastructure.storage.excel_dataset_reader import ExcelDatasetReader
+from ml_input_generator.infrastructure.storage.joblib_dataset_processor import JoblibDatasetProcessor
+from ml_input_generator.infrastructure.storage.csv_dataset_exporter import CsvDatasetExporter
+from ml_input_generator.infrastructure.storage.local_image_storage import LocalImageStorage
+from ml_input_generator.infrastructure.storage.zip_archive_service import ZipArchiveService
 
 
 app = typer.Typer(
-    help="Gradient Boosting Model Learning Dataset Preparation App",
+    help="ML Input Generator",
     no_args_is_help=True
 )
 
@@ -148,7 +148,7 @@ def init_session(config_path: str = "config.toml"):
     while True:
         console.print()
         console.print(Panel.fit(
-            "[bold cyan]GB Dataset Generator - Interactive Session[/bold cyan]\n"
+            "[bold cyan]ML Input Generator - Interactive Session[/bold cyan]\n"
             "[green]1. Generate Dataset[/green] (CSV & Parquet, Image Copying)\n"
             "[green]2. Merge Separate Datasets into One[/green]\n"
             "[green]3. Configure Application Settings[/green]\n"

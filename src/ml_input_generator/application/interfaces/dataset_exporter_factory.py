@@ -4,7 +4,7 @@ Application layer.
 """
 
 from typing import Dict
-from gb_input_generator.application.interfaces.dataset_exporter import DatasetExporter
+from ml_input_generator.application.interfaces.dataset_exporter import DatasetExporter
 
 
 class DatasetExporterFactory:

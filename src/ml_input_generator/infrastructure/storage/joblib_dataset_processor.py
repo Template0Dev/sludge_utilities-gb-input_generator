@@ -10,7 +10,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from joblib import Parallel, delayed
-from gb_input_generator.application.interfaces.dataset_exporter import DatasetExporter
+from ml_input_generator.application.interfaces.dataset_exporter import DatasetExporter
 
 
 class JoblibDatasetProcessor(DatasetExporter):

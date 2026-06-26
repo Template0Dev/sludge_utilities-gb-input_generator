@@ -9,12 +9,12 @@ import numpy as np
 import pandas as pd
 from cuid2 import cuid_wrapper
 
-from gb_input_generator.domain.models.config import Config
-from gb_input_generator.domain.services.image_mapper import get_image_filename_pattern
-from gb_input_generator.domain.services.input_folder import resolve_input_folder
-from gb_input_generator.application.interfaces.dataset_reader import DatasetReader
-from gb_input_generator.application.interfaces.image_storage import ImageStorage
-from gb_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
+from ml_input_generator.domain.models.config import Config
+from ml_input_generator.domain.services.image_mapper import get_image_filename_pattern
+from ml_input_generator.domain.services.input_folder import resolve_input_folder
+from ml_input_generator.application.interfaces.dataset_reader import DatasetReader
+from ml_input_generator.application.interfaces.image_storage import ImageStorage
+from ml_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
 
 
 class GenerateDatasetUseCase:

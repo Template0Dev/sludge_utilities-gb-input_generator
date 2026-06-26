@@ -6,7 +6,7 @@ Application layer.
 from datetime import datetime
 import os
 from typing import Any, Optional
-from gb_input_generator.application.interfaces.archive_service import ArchiveService
+from ml_input_generator.application.interfaces.archive_service import ArchiveService
 
 
 class PackArtifactsUseCase:

@@ -10,7 +10,7 @@ import shutil
 from typing import Optional
 from PIL import Image
 
-from gb_input_generator.application.interfaces.image_storage import ImageStorage
+from ml_input_generator.application.interfaces.image_storage import ImageStorage
 
 
 class LocalImageStorage(ImageStorage):

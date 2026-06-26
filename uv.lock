@@ -44,7 +44,7 @@ wheels = [
 ]
 
 [[package]]
-name = "gb-input-generator"
+name = "ml-input_generator"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

@@ -1,4 +1,4 @@
-# Gradient Boosting Model Learning Dataset Preparation App
+# ML Input Generator
 
 This utility prepares learning datasets for gradient boosting models, coping with image mapping, augmentation, and dataset merging.
 
@@ -35,4 +35,4 @@ When running the dataset generator command-line subcommand `generate`, you can o
 - `--no-replace-nan`: Keep original empty/not-available values (e.g., keep `"-"` as string dtypes).
 
 ### Interactive Mode
-When running in interactive console mode (`uv run python -m gb_input_generator.app init-session`), you will be prompted to confirm if you want to replace these values with NaN during dataset generation. You can also view and toggle this setting in the Configuration menu (Option 3).
+When running in interactive console mode (`uv run python -m ml_input_generator.app init-session`), you will be prompted to confirm if you want to replace these values with NaN during dataset generation. You can also view and toggle this setting in the Configuration menu (Option 3).

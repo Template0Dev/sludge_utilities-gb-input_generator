@@ -5,7 +5,7 @@ Application layer.
 
 from abc import ABC, abstractmethod
 import pandas as pd
-from gb_input_generator.domain.models.config import Config
+from ml_input_generator.domain.models.config import Config
 
 
 class DatasetReader(ABC):

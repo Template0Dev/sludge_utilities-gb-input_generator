@@ -6,8 +6,8 @@ Infrastructure layer.
 import os
 import tomllib
 import toml
-from gb_input_generator.application.interfaces.config_repository import ConfigRepository
-from gb_input_generator.domain.models.config import Config
+from ml_input_generator.application.interfaces.config_repository import ConfigRepository
+from ml_input_generator.domain.models.config import Config
 
 
 class TOMLConfigProcessor(ConfigRepository):

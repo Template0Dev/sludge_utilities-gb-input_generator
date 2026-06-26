@@ -5,7 +5,7 @@ Application layer.
 
 import os
 import pandas as pd
-from gb_input_generator.application.interfaces.dataset_exporter_factory import DatasetExporterFactory
+from ml_input_generator.application.interfaces.dataset_exporter_factory import DatasetExporterFactory
 
 
 class ExportDatasetUseCase:

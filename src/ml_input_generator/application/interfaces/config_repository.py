@@ -4,7 +4,7 @@ Application layer.
 """
 
 from abc import ABC, abstractmethod
-from gb_input_generator.domain.models.config import Config
+from ml_input_generator.domain.models.config import Config
 
 
 class ConfigRepository(ABC):

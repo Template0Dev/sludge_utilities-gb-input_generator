@@ -7,7 +7,7 @@ import os
 from typing import Optional
 import zipfile
 import zstandard  # Ensure zstandard PyPI library is available
-from gb_input_generator.application.interfaces.archive_service import ArchiveService
+from ml_input_generator.application.interfaces.archive_service import ArchiveService
 
 
 class ZipArchiveService(ArchiveService):

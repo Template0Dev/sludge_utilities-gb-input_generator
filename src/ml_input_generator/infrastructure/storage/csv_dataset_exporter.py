@@ -5,7 +5,7 @@ Infrastructure layer.
 
 import os
 import pandas as pd
-from gb_input_generator.application.interfaces.dataset_exporter import DatasetExporter
+from ml_input_generator.application.interfaces.dataset_exporter import DatasetExporter
 
 
 class CsvDatasetExporter(DatasetExporter):
