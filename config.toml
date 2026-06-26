@@ -1,4 +1,5 @@
 [dataset]
+input_folder = "input"
 excel_file_name = "src.xlsx"
 excel_target_sheet = "Табл. 2 – Описание шлама"
 replace_nan = true
@@ -17,6 +18,8 @@ compression_level = 3
 "Радиолярит в шламе" = "radiolarite_sludge"
 "Уголь в шламе" = "coal_sludge"
 "Известняк в шламе" = "limestone_sludge"
+"Аргиллит битуминозный в шламе" = "argillite_bitumen_sludge"
+"Цемент в шламе" = "cement_sludge"
 "Глина в шламе" = "clay_sludge"
 "Прочее в шламе" = "other_sludge"
 "Балл ЛБА" = "lba_score"
