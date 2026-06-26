@@ -14,6 +14,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 from gb_input_generator.domain.models.config import Config, DatasetConfig, ImagesConfig, AugmentationConfig
+from gb_input_generator.domain.services.input_folder import DEFAULT_INPUT_FOLDER, resolve_input_folder
 from gb_input_generator.presentation.rich_logger import RichLogger
 from gb_input_generator.application.interfaces.dataset_exporter_factory import DatasetExporterFactory
 from gb_input_generator.application.use_cases.export_dataset import ExportDatasetUseCase
@@ -161,7 +162,12 @@ def init_session(config_path: str = "config.toml"):
         if choice == "1":
             # Prompt for subfolder
             subfolder_run = Prompt.ask("Enter subfolder for this run (leave empty for root)", default="")
-            run_input_base = os.path.join("input", subfolder_run) if subfolder_run else "input"
+            input_folder = resolve_input_folder(config.dataset.input_folder)
+            if input_folder != config.dataset.input_folder:
+                logger.warning(
+                    f"Input folder '{config.dataset.input_folder}' is invalid; using '{input_folder}'"
+                )
+            run_input_base = os.path.join(input_folder, subfolder_run) if subfolder_run else input_folder
             run_output_base = os.path.join("output", subfolder_run) if subfolder_run else "output"
 
             # Check if output is empty
@@ -314,6 +320,7 @@ def init_session(config_path: str = "config.toml"):
                 table = Table(title="Current Settings", show_header=True, header_style="bold green")
                 table.add_column("Property", style="bold cyan")
                 table.add_column("Value")
+                table.add_row("Input Folder", config.dataset.input_folder)
                 table.add_row("Excel File Name", config.dataset.excel_file_name)
                 table.add_row("Excel Target Sheet", config.dataset.excel_target_sheet)
                 table.add_row("Sludge Image Prefix", config.dataset.images.sludge_file_name_mapping)
@@ -342,9 +349,10 @@ def init_session(config_path: str = "config.toml"):
                     "  6. Edit Image Folder Names\n"
                     "  7. Toggle Replace NaN setting\n"
                     "  8. Edit Compression Settings\n"
-                    "  9. Return to Main Menu"
+                    "  9. Edit Input Folder\n"
+                    "  10. Return to Main Menu"
                 )
-                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7", "8", "9"])
+                sub_choice = Prompt.ask("Choose settings option", choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"])
 
                 if sub_choice == "1":
                     path = Prompt.ask("Enter Excel file path", default=config.dataset.excel_file_name)
@@ -516,6 +524,17 @@ def init_session(config_path: str = "config.toml"):
                     toml_processor.save(config, config_path)
 
                 elif sub_choice == "9":
+                    folder = Prompt.ask("Enter input folder", default=config.dataset.input_folder)
+                    resolved_folder = resolve_input_folder(folder)
+                    if resolved_folder != folder.strip():
+                        console.print(
+                            f"[yellow]Input folder is invalid. Using default: '{DEFAULT_INPUT_FOLDER}'.[/yellow]"
+                        )
+                    config.dataset.input_folder = resolved_folder
+                    toml_processor.save(config, config_path)
+                    logger.info(f"Updated input folder to {resolved_folder}")
+
+                elif sub_choice == "10":
                     break
 
         elif choice == "4":
@@ -587,10 +606,15 @@ def generate(
         resolved_excel_path = excel_path
     else:
         excel_filename = os.path.basename(config.dataset.excel_file_name)
+        input_folder = resolve_input_folder(config.dataset.input_folder)
+        if input_folder != config.dataset.input_folder:
+            logger.warning(
+                f"Input folder '{config.dataset.input_folder}' is invalid; using '{input_folder}'"
+            )
         if subfolder_name:
-            resolved_excel_path = os.path.join("input", subfolder_name, excel_filename)
+            resolved_excel_path = os.path.join(input_folder, subfolder_name, excel_filename)
         else:
-            resolved_excel_path = os.path.join("input", excel_filename)
+            resolved_excel_path = os.path.join(input_folder, excel_filename)
 
     if augment is not None:
         config.dataset.augmentation.enabled = augment

@@ -68,6 +68,7 @@ class AugmentationConfig:
 @dataclass
 class DatasetConfig:
     """Configuration for dataset generation."""
+    input_folder: str = "input"
     excel_file_name: str = "input_data.xlsx"
     excel_target_sheet: str = "Лист1"
     replace_nan: bool = True
@@ -82,7 +83,13 @@ class DatasetConfig:
     def from_dict(cls, data: Dict[str, Any]) -> "DatasetConfig":
         images_data = data.get("images", {})
         aug_data = data.get("augmentation", {})
+        input_folder = data.get("input_folder", "input")
+        if not isinstance(input_folder, str) or not input_folder.strip():
+            input_folder = "input"
+        else:
+            input_folder = input_folder.strip()
         return cls(
+            input_folder=input_folder,
             excel_file_name=data.get("excel_file_name", "input_data.xlsx"),
             excel_target_sheet=data.get("excel_target_sheet", "Лист1"),
             replace_nan=data.get("replace_nan", True),
@@ -96,6 +103,7 @@ class DatasetConfig:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "input_folder": self.input_folder,
             "excel_file_name": self.excel_file_name,
             "excel_target_sheet": self.excel_target_sheet,
             "replace_nan": self.replace_nan,

@@ -2,6 +2,17 @@
 
 This utility prepares learning datasets for gradient boosting models, coping with image mapping, augmentation, and dataset merging.
 
+## Input Folder
+
+The input folder defaults to `input`. Set a different existing folder in the `[dataset]` section of `config.toml`:
+
+```toml
+[dataset]
+input_folder = "path/to/input"
+```
+
+If the value is missing, empty, not a string, or does not point to an existing directory, the application uses `input`.
+
 ## Empty and Not-Available Values (`na_values`)
 
 By default, the dataset generator automatically replaces empty or not-available values (e.g., `"-"` or `""`) in the dataset with `NaN` (`np.nan`). This behavior is highly recommended for proper machine learning model training.
